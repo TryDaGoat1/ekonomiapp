@@ -1,26 +1,145 @@
 @import "tailwindcss";
 
+/*
+ * Designsystem "Bläck och papper". ALLA färger, radier och skuggor kommer
+ * härifrån. Komponenter använder bara tokens via Tailwind-klasser
+ * (t.ex. bg-surface, text-ink-2, border-line). Ingen hårdkodad hex utanför
+ * den här filen. Se docs/design.md.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --c-bg: #f7f6f3;
+  --c-surface: #ffffff;
+  --c-surface-2: #efede8;
+  --c-line: #e2dfd8;
+  --c-line-strong: #cfcbc2;
+  --c-ink: #16181a;
+  --c-ink-2: #5e6166;
+  --c-ink-3: #8c8f94;
+  --c-accent: #1f5c55;
+  --c-accent-ink: #ffffff;
+  --c-accent-soft: #e3eeec;
+  --c-reserved: #4f6d8a;
+  --c-reserved-soft: #e6ecf2;
+  --c-forecast: #8c8f94;
+  --c-warning: #b7791f;
+  --c-warning-soft: #f7eddc;
+  --c-critical: #b3261e;
+  --c-critical-soft: #f8e4e2;
+  --c-focus: #1f5c55;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --c-bg: #0f1112;
+    --c-surface: #16191b;
+    --c-surface-2: #1d2124;
+    --c-line: #2a2f33;
+    --c-line-strong: #3a4045;
+    --c-ink: #ecedee;
+    --c-ink-2: #a3a8ad;
+    --c-ink-3: #6e7378;
+    --c-accent: #5fb3a6;
+    --c-accent-ink: #0f1112;
+    --c-accent-soft: #1b2f2c;
+    --c-reserved: #8aa6c1;
+    --c-reserved-soft: #1e2833;
+    --c-forecast: #6e7378;
+    --c-warning: #e0a84a;
+    --c-warning-soft: #2e2617;
+    --c-critical: #e5675e;
+    --c-critical-soft: #331c1a;
+    --c-focus: #5fb3a6;
+    color-scheme: dark;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--c-bg);
+  --color-surface: var(--c-surface);
+  --color-surface-2: var(--c-surface-2);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-ink: var(--c-ink);
+  --color-ink-2: var(--c-ink-2);
+  --color-ink-3: var(--c-ink-3);
+  --color-accent: var(--c-accent);
+  --color-accent-ink: var(--c-accent-ink);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-reserved: var(--c-reserved);
+  --color-reserved-soft: var(--c-reserved-soft);
+  --color-forecast: var(--c-forecast);
+  --color-warning: var(--c-warning);
+  --color-warning-soft: var(--c-warning-soft);
+  --color-critical: var(--c-critical);
+  --color-critical-soft: var(--c-critical-soft);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* Typskala: 12 / 14 / 16 / 20 / 28 / 40 */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.75rem;
+  --text-xl--line-height: 2.125rem;
+  --text-display: 2.5rem;
+  --text-display--line-height: 2.75rem;
+  --text-display--letter-spacing: -0.02em;
+
+  --radius-*: initial;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-full: 9999px;
+
+  --shadow-*: initial;
+  --shadow-overlay: 0 8px 24px -8px rgb(0 0 0 / 0.18), 0 0 0 1px var(--c-line);
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--c-bg);
+    color: var(--c-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--c-focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--c-accent-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Snedstreckning för reserverade pengar i staplar */
+.pattern-reserved {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--c-reserved) 0 2px,
+    transparent 2px 6px
+  );
 }

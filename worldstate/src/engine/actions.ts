@@ -8,6 +8,9 @@ import {
   adjustBaseline, adjustMutual, adjustRelation, enforceCaps, getRelation, removeFromMatrix,
 } from "./relations";
 import { newId } from "./scenario";
+import { PROVINCE, PROVINCES_OF_TERRITORY, syncTerritoryOwners, transferProvinces } from "./provinces";
+import { endWar, sideOf } from "./war";
+import { declareIndependence } from "./separatism";
 import { clampStat, STAT_BY_ID } from "./stats";
 import type { NewsCategory, WorldState } from "./types";
 
@@ -26,12 +29,17 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("treaty_leave"), treatyId: z.string(), country: Id }),
     z.object({ type: z.literal("sanction"), from: Id, to: Id, active: z.boolean() }),
     z.object({ type: z.literal("war_declare"), attacker: Id, defender: Id }),
-    z.object({ type: z.literal("war_end"), a: Id, b: Id }),
+    z.object({ type: z.literal("war_end"), a: Id, b: Id, winner: Id.optional() }),
+    z.object({ type: z.literal("war_stance"), country: Id, stance: z.enum(["offensive", "defensive", "normal"]) }),
+    z.object({ type: z.literal("war_support"), country: Id, supports: Id, active: z.boolean() }),
+    z.object({ type: z.literal("province"), province: z.string(), to: Id }),
+    z.object({ type: z.literal("movement"), movement: z.string(), support: z.number().min(-50).max(50).optional(), backer: Id.optional(), status: z.enum(["dormant", "referendum", "suppressed"]).optional(), days: z.number().int().min(1).max(720).optional() }),
+    z.object({ type: z.literal("independence"), movement: z.string(), hostile: z.boolean().optional() }),
     z.object({ type: z.literal("merge"), absorber: Id, absorbed: Id, newName: z.string().max(60).optional() }),
     z.object({ type: z.literal("territory"), territory: z.string(), to: Id }),
     z.object({ type: z.literal("government"), country: Id, government: z.enum(GOVS) }),
     z.object({ type: z.literal("currency"), country: Id, code: z.string().min(2).max(5), name: z.string().min(2).max(40) }),
-    z.object({ type: z.literal("news"), headline: z.string().min(3).max(160), body: z.string().max(1200), countries: z.array(Id), category: z.enum(NEWS_CATS), importance: z.union([z.literal(1), z.literal(2), z.literal(3)]) }),
+    z.object({ type: z.literal("news"), headline: z.string().min(3).max(160), body: z.string().max(1200), countries: z.array(Id), category: z.enum(NEWS_CATS), importance: z.union([z.literal(1), z.literal(2), z.literal(3)]), breaking: z.boolean().optional() }),
     z.object({ type: z.literal("schedule"), days: z.number().int().min(1).max(3650), title: z.string().max(120), actions: z.array(z.unknown()), condition: z.object({ kind: z.enum(["country_alive", "not_at_war", "negotiation_open"]), ref: z.string(), ref2: z.string().optional() }).optional() }),
   ]),
 );
@@ -46,12 +54,17 @@ export type EngineAction =
   | { type: "treaty_leave"; treatyId: string; country: string }
   | { type: "sanction"; from: string; to: string; active: boolean }
   | { type: "war_declare"; attacker: string; defender: string }
-  | { type: "war_end"; a: string; b: string }
+  | { type: "war_end"; a: string; b: string; winner?: string }
+  | { type: "war_stance"; country: string; stance: "offensive" | "defensive" | "normal" }
+  | { type: "war_support"; country: string; supports: string; active: boolean }
+  | { type: "province"; province: string; to: string }
+  | { type: "movement"; movement: string; support?: number; backer?: string; status?: "dormant" | "referendum" | "suppressed"; days?: number }
+  | { type: "independence"; movement: string; hostile?: boolean }
   | { type: "merge"; absorber: string; absorbed: string; newName?: string }
   | { type: "territory"; territory: string; to: string }
   | { type: "government"; country: string; government: (typeof GOVS)[number] }
   | { type: "currency"; country: string; code: string; name: string }
-  | { type: "news"; headline: string; body: string; countries: string[]; category: NewsCategory; importance: 1 | 2 | 3 }
+  | { type: "news"; headline: string; body: string; countries: string[]; category: NewsCategory; importance: 1 | 2 | 3; breaking?: boolean }
   | { type: "schedule"; days: number; title: string; actions: unknown[]; condition?: { kind: "country_alive" | "not_at_war" | "negotiation_open"; ref: string; ref2?: string } };
 
 export interface ApplyResult { ok: boolean; error?: string; effect?: string }
@@ -60,7 +73,7 @@ const alive = (w: WorldState, id: string) => !!w.countries[id]?.alive;
 const name = (w: WorldState, id: string) => w.countries[id]?.name ?? id;
 const fail = (error: string): ApplyResult => ({ ok: false, error });
 
-export function addNews(w: WorldState, n: { headline: string; body: string; countries: string[]; category: NewsCategory; importance: 1 | 2 | 3; consequences?: string[] }) {
+export function addNews(w: WorldState, n: { headline: string; body: string; countries: string[]; category: NewsCategory; importance: 1 | 2 | 3; consequences?: string[]; breaking?: boolean }) {
   const item = { id: newId(w, "n"), date: w.date, consequences: [], ...n };
   w.news.unshift(item);
   if (w.news.length > 400) w.news.length = 400;
@@ -137,7 +150,7 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
       if (!alive(w, a.attacker) || !alive(w, a.defender) || a.attacker === a.defender) return fail("Invalid war parties");
       if (w.wars.some((x) => [x.attackers, x.defenders].some((s) => s.includes(a.attacker)) && [x.attackers, x.defenders].some((s) => s.includes(a.defender))))
         return fail("Already at war");
-      w.wars.push({ id: newId(w, "war"), name: `${name(w, a.attacker)}–${name(w, a.defender)} War`, attackers: [a.attacker], defenders: [a.defender], started: w.date, intensity: 60 });
+      w.wars.push({ id: newId(w, "war"), name: `${name(w, a.attacker)}–${name(w, a.defender)} War`, attackers: [a.attacker], defenders: [a.defender], started: w.date, intensity: 60, exhaustion: [0, 0], stance: {}, captures: 0, casualties: 0, support: {}, recent: [0, 0] });
       adjustMutual(w, a.attacker, a.defender, -60);
       adjustBaseline(w, a.attacker, a.defender, -40);
       adjustBaseline(w, a.defender, a.attacker, -45);
@@ -145,20 +158,50 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
       return { ok: true, effect: [`War: ${name(w, a.attacker)} vs ${name(w, a.defender)}`, ...extra].join("; ") };
     }
     case "war_end": {
-      const before = w.wars.length;
-      w.wars = w.wars.filter((x) => !((x.attackers.includes(a.a) && x.defenders.includes(a.b)) || (x.attackers.includes(a.b) && x.defenders.includes(a.a))));
-      if (w.wars.length === before) return fail("No war between those countries");
-      adjustMutual(w, a.a, a.b, 12);
-      adjustBaseline(w, a.a, a.b, 15);
-      adjustBaseline(w, a.b, a.a, 15);
-      return { ok: true, effect: `Peace between ${name(w, a.a)} and ${name(w, a.b)}` };
+      const war = w.wars.find((x) => (x.attackers.includes(a.a) && x.defenders.includes(a.b)) || (x.attackers.includes(a.b) && x.defenders.includes(a.a)));
+      if (!war) return fail("No war between those countries");
+      const win = a.winner ? sideOf(war, a.winner) : -1;
+      const r = endWar(w, war, win === 0 || win === 1 ? win : null);
+      if (alive(w, a.a) && alive(w, a.b)) { adjustBaseline(w, a.a, a.b, 15); adjustBaseline(w, a.b, a.a, 15); }
+      return { ok: true, effect: `Peace between ${name(w, a.a)} and ${name(w, a.b)}${r.annexed ? ` (${r.annexed} occupied province${r.annexed === 1 ? "" : "s"} annexed)` : ""}` };
     }
+    case "war_stance": {
+      const war = w.wars.find((x) => sideOf(x, a.country) >= 0);
+      if (!war) return fail(`${name(w, a.country)} is not at war`);
+      war.stance = { ...(war.stance ?? {}), [a.country]: a.stance };
+      return { ok: true, effect: `${name(w, a.country)}: ${a.stance} posture in the ${war.name}` };
+    }
+    case "war_support": {
+      const war = w.wars.find((x) => sideOf(x, a.supports) >= 0);
+      if (!war || !alive(w, a.country)) return fail(`${name(w, a.supports)} is not at war`);
+      if (sideOf(war, a.country) >= 0) return fail(`${name(w, a.country)} is already fighting in that war`);
+      war.support = { ...(war.support ?? {}) };
+      if (a.active) war.support[a.country] = sideOf(war, a.supports) as 0 | 1; else delete war.support[a.country];
+      return { ok: true, effect: `${name(w, a.country)} ${a.active ? "now arms" : "stopped arming"} ${name(w, a.supports)}` };
+    }
+    case "province": {
+      if (!PROVINCE[a.province] || !alive(w, a.to)) return fail("Unknown province or country");
+      const prev = w.provinceOwner[a.province];
+      transferProvinces(w, [a.province], a.to);
+      return { ok: true, effect: `${PROVINCE[a.province].name}: ${prev ? name(w, prev) : "none"} → ${name(w, a.to)}` };
+    }
+    case "movement": {
+      const m = w.movements[a.movement];
+      if (!m) return fail("Unknown movement");
+      if (a.support) m.support = Math.max(0, Math.min(100, m.support + a.support));
+      if (a.backer && alive(w, a.backer)) m.backers = [...new Set([...(m.backers ?? []), a.backer])];
+      if (a.status && m.status !== "independent") { m.status = a.status; m.due = a.days ? addDays(w.date, a.days) : undefined; }
+      return { ok: true };
+    }
+    case "independence":
+      return declareIndependence(w, a.movement, !!a.hostile);
     case "merge":
       return merge(w, a.absorber, a.absorbed, a.newName);
     case "territory": {
       const t = w.territories[a.territory];
       if (!t || !alive(w, a.to)) return fail("Unknown territory or country");
       const prev = t.owner;
+      transferProvinces(w, PROVINCES_OF_TERRITORY[t.id] ?? [], a.to);
       t.owner = a.to;
       return { ok: true, effect: `${t.name}: ${prev ? name(w, prev) : "none"} → ${name(w, a.to)}` };
     }
@@ -194,7 +237,9 @@ function merge(w: WorldState, absorberId: string, absorbedId: string, newName?: 
     if (k === "gdp" || k === "population") A.stats[k] = v + (B.stats[k] ?? 0);
     else A.stats[k] = clampStat(k, (v * ga + (B.stats[k] ?? v) * gb) / (ga + gb));
   }
-  for (const t of Object.values(w.territories)) if (t.owner === absorbedId) t.owner = absorberId;
+  for (const pid in w.provinceOwner) if (w.provinceOwner[pid] === absorbedId) w.provinceOwner[pid] = absorberId;
+  for (const pid in w.occupied) if (w.occupied[pid] === absorbedId) w.occupied[pid] = absorberId;
+  syncTerritoryOwners(w);
   for (const t of w.treaties) {
     t.members = t.members.filter((m) => m !== absorbedId);
     if (t.members.length < 2) t.active = false;

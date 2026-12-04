@@ -50,11 +50,38 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   ok((await page.getByTestId("legend").textContent()).includes("Arch enemies"), `${vp.name}: diplomatic legend`);
   await page.screenshot({ path: `${SHOTS}/${vp.name}-4-diplomatic.png` });
 
-  // Tid
+  // Fritext med stavfel tolkas i stället för att avvisas
+  if (vp.name === "mobile") await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: /Advisor/ }).click();
+  await panel.getByLabel("Decision").fill("Improv our relationship with Canda");
+  await panel.getByLabel("Decision").press("Enter");
+  await page.waitForTimeout(400);
+  ok(!(await panel.getByTestId("chat-log").textContent()).includes("could not map"), `${vp.name}: typo-tolerant advisor`);
+  // Krig: fronten och krigsläget visas
+  await panel.getByLabel("Decision").fill("/confirm Declare war on Russia");
+  await panel.getByLabel("Decision").press("Enter");
+  await page.waitForTimeout(400);
+  if (vp.name === "mobile") await page.getByRole("button", { name: "Close panel" }).click();
+
+  // Tid (stora nyheter och beslut stänger vi när de dyker upp)
+  const dismiss = async () => {
+    for (let i = 0; i < 6; i++) {
+      if (await page.getByTestId("breaking-news").count()) { await page.screenshot({ path: `${SHOTS}/${vp.name}-6-breaking.png` }); await page.getByTestId("breaking-news").getByRole("button", { name: "Continue" }).click(); continue; }
+      if (await page.getByTestId("dilemma").count()) { await page.screenshot({ path: `${SHOTS}/${vp.name}-7-dilemma.png` }); await page.getByTestId("dilemma").getByRole("button", { name: "Decide later" }).click(); continue; }
+      break;
+    }
+  };
+  await dismiss();
   await page.getByRole("button", { name: "Resume time" }).click();
   await page.getByRole("button", { name: /^10x/ }).click({ trial: false }).catch(() => page.getByRole("button", { name: /^2x/ }).click());
-  await page.waitForTimeout(6000);
+  for (let i = 0; i < 8; i++) { await page.waitForTimeout(1000); await dismiss(); if (await page.getByRole("button", { name: "Resume time" }).count()) await page.getByRole("button", { name: "Resume time" }).click(); }
   if (await page.getByRole("button", { name: "Pause time" }).count()) await page.getByRole("button", { name: "Pause time" }).click();
+  await dismiss();
+  await page.getByRole("toolbar", { name: "Map mode" }).getByRole("button", { name: "Conflicts" }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SHOTS}/${vp.name}-8-war.png` });
+  if (vp.name === "mobile") await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: /Country/ }).click();
+  ok(await page.getByTestId("war-status").filter({ visible: true }).count() > 0 || !(await page.getByTestId("country-panel").filter({ visible: true }).textContent()).includes("At war") , `${vp.name}: war status shown while at war`);
+  if (vp.name === "mobile") await page.getByRole("button", { name: "Close panel" }).click();
   const date = await page.getByTestId("game-date").textContent();
   ok(date !== "1 Jan 2026", `${vp.name}: time advanced to ${date}`);
   if (vp.name === "mobile") await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: /news/i }).click();

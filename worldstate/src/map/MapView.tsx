@@ -1,15 +1,16 @@
 "use client";
 /**
- * Interaktiv världskarta (MapLibre GL, globprojektion, Natural Earth-geometri).
- * Färger, gränser och etiketter härleds från spelvärlden: när territorier byter ägare
- * eller länder slås ihop försvinner inre gränser automatiskt.
+ * Interaktiv världskarta (MapLibre GL, globprojektion, Natural Earth-provinser).
+ * Färger, gränser, ockupation och frontlinjer härleds från spelvärlden via feature-state,
+ * så att bara de provinser och gränssegment som ändrats uppdateras.
  */
 import { useEffect, useRef, useState } from "react";
-import type { Map as MLMap, ExpressionSpecification, GeoJSONSource } from "maplibre-gl";
+import type { Map as MLMap, GeoJSONSource } from "maplibre-gl";
 import { COUNTRY_LABELS } from "@/engine/scenario";
-import { getRelation, relationLevel } from "@/engine/relations";
+import { PROVINCE, controllerOf, labelPoint } from "@/engine/provinces";
+import { getRelation, isAtWar, relationLevel } from "@/engine/relations";
 import type { WorldState } from "@/engine/types";
-import { loadGeo, loadGlyphs } from "./geo";
+import { loadGeo, loadGlyphs, type GeoData } from "./geo";
 import { computeColors, MAP, type MapMode } from "./modes";
 
 export interface MapViewProps {
@@ -28,33 +29,49 @@ export interface MapViewProps {
   onLegend?: (legend: ReturnType<typeof computeColors>["legend"]) => void;
 }
 
-const territoriesOf = (w: WorldState, ids: (string | null)[]) =>
-  Object.values(w.territories).filter((t) => t.owner && ids.includes(t.owner)).map((t) => t.id);
-
-function ownerExpr(w: WorldState, key: "a" | "b" | "id"): ExpressionSpecification {
-  const pairs = Object.values(w.territories).flatMap((t) => [t.id, t.owner ?? "_none"]);
-  return ["match", ["get", key], ...pairs, "_none"] as unknown as ExpressionSpecification;
-}
-
 function labelData(w: WorldState) {
-  return {
-    type: "FeatureCollection" as const,
-    features: Object.values(w.countries).filter((c) => c.alive && COUNTRY_LABELS[c.id]).map((c) => ({
+  const features = [];
+  for (const c of Object.values(w.countries)) {
+    if (!c.alive) continue;
+    const base = COUNTRY_LABELS[c.id];
+    const pt = labelPoint(w, c.id, base);
+    if (!pt) continue;
+    features.push({
       type: "Feature" as const,
-      properties: { id: c.id, name: c.name, rank: COUNTRY_LABELS[c.id].rank, sort: -c.stats.population },
-      geometry: { type: "Point" as const, coordinates: [COUNTRY_LABELS[c.id].x, COUNTRY_LABELS[c.id].y] },
-    })),
-  };
+      properties: { id: c.id, name: c.name, rank: base?.rank ?? 4, sort: -c.stats.population },
+      geometry: { type: "Point" as const, coordinates: [pt.x, pt.y] },
+    });
+  }
+  return { type: "FeatureCollection" as const, features };
 }
+
+/** Diagonal streckning för ockuperade provinser. */
+function hatch(): { width: number; height: number; data: Uint8Array } {
+  const n = 8, data = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const on = (x + y) % n < 2;
+    const i = (y * n + x) * 4;
+    data.set(on ? [214, 74, 74, 220] : [0, 0, 0, 0], i);
+  }
+  return { width: n, height: n, data };
+}
+
+type Cache = Map<string | number, string>;
 
 export default function MapView(p: MapViewProps) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
+  const geoRef = useRef<GeoData | null>(null);
   const [ready, setReady] = useState(false);
-  const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [hover, setHover] = useState<{ pid: string; x: number; y: number } | null>(null);
   const props = useRef(p);
   props.current = p;
-  const lastKey = useRef("");
+  const provCache = useRef<Cache>(new Map());
+  const borderCache = useRef<Cache>(new Map());
+  const lastLabels = useRef("");
+  const lastHover = useRef<string | null>(null);
+  const lastSig = useRef("");
+  const lastOwnSig = useRef("");
 
   // Skapa kartan en gång.
   useEffect(() => {
@@ -63,6 +80,7 @@ export default function MapView(p: MapViewProps) {
     (async () => {
       const [ml, geo, glyphs] = await Promise.all([import("maplibre-gl"), loadGeo(), loadGlyphs()]);
       if (cancelled || !el.current) return;
+      geoRef.current = geo;
       // MapLibre v6 (ESM): bundlern emitterar workern som egen fil.
       ml.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
       ml.addProtocol("wsglyph", async (req) => {
@@ -70,13 +88,14 @@ export default function MapView(p: MapViewProps) {
         const bytes = glyphs[range] ?? new Uint8Array(0);
         return { data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
       });
+      const st = (k: string, on: unknown, off: unknown) => ["case", ["==", ["feature-state", k], 1], on, off];
       const map = new ml.Map({
         container: el.current,
         attributionControl: false,
         center: [15, 30],
         zoom: window.innerWidth < 700 ? 0.9 : 1.6,
         minZoom: 0.6,
-        maxZoom: 7,
+        maxZoom: 7.5,
         dragRotate: false,
         pitchWithRotate: false,
         renderWorldCopies: false,
@@ -86,20 +105,24 @@ export default function MapView(p: MapViewProps) {
           glyphs: "wsglyph://{fontstack}/{range}",
           sky: { "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.6, 4, 0] },
           sources: {
-            territories: { type: "geojson", data: geo.territories, promoteId: "id" },
-            borders: { type: "geojson", data: geo.borders },
-            coast: { type: "geojson", data: geo.coast },
+            provinces: { type: "geojson", data: geo.provinces, promoteId: "id" },
+            borders: { type: "geojson", data: geo.borders, generateId: true },
             labels: { type: "geojson", data: labelData(props.current.world) },
           },
           layers: [
             { id: "ocean", type: "background", paint: { "background-color": MAP.ocean } },
-            { id: "land", type: "fill", source: "territories", paint: { "fill-color": MAP.land, "fill-color-transition": { duration: 200 } as never } },
-            { id: "hover", type: "fill", source: "territories", filter: ["in", ["get", "id"], ["literal", []]], paint: { "fill-color": "#ffffff", "fill-opacity": 0.09 } },
-            { id: "coast", type: "line", source: "coast", paint: { "line-color": MAP.coast, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 6, 1.2] } },
-            { id: "borders", type: "line", source: "borders", paint: { "line-color": MAP.border, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.6, 6, 1.6] } },
-            { id: "highlight", type: "line", source: "territories", filter: ["in", ["get", "id"], ["literal", []]], paint: { "line-color": "#d9a441", "line-width": 1.5, "line-dasharray": [2, 1.5] } },
-            { id: "player", type: "line", source: "territories", filter: ["in", ["get", "id"], ["literal", []]], paint: { "line-color": MAP.accent, "line-width": 1.2, "line-opacity": 0.8 } },
-            { id: "selected", type: "line", source: "territories", filter: ["in", ["get", "id"], ["literal", []]], paint: { "line-color": MAP.select, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 1.2, 6, 2.4] } },
+            { id: "land", type: "fill", source: "provinces", paint: { "fill-color": ["coalesce", ["feature-state", "c"], MAP.unowned] as never } },
+            { id: "occupied", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch", "fill-opacity": st("occ", 0.85, 0) as never } },
+            { id: "hover", type: "fill", source: "provinces", paint: { "fill-color": "#ffffff", "fill-opacity": st("hov", 0.1, 0) as never } },
+            { id: "province-lines", type: "line", source: "borders", filter: ["!=", ["get", "b"], "~"], paint: {
+              "line-color": "#0e1822", "line-width": 0.6,
+              "line-opacity": ["interpolate", ["linear"], ["zoom"], 2.2, 0, 3.5, ["case", ["==", ["feature-state", "nat"], 1], 0, 0.55]] as never } },
+            { id: "coast", type: "line", source: "borders", filter: ["==", ["get", "b"], "~"], paint: { "line-color": MAP.coast, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 6, 1.2] } },
+            { id: "borders", type: "line", source: "borders", filter: ["!=", ["get", "b"], "~"], paint: { "line-color": MAP.border, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.6, 6, 1.6], "line-opacity": st("nat", 1, 0) as never } },
+            { id: "front", type: "line", source: "borders", paint: { "line-color": "#e0524f", "line-width": ["interpolate", ["linear"], ["zoom"], 1, 1.2, 6, 2.6], "line-opacity": st("front", 0.95, 0) as never } },
+            { id: "highlight", type: "line", source: "borders", paint: { "line-color": "#d9a441", "line-width": 1.5, "line-dasharray": [2, 1.5], "line-opacity": st("hl", 1, 0) as never } },
+            { id: "player", type: "line", source: "borders", paint: { "line-color": MAP.accent, "line-width": 1.2, "line-opacity": st("pl", 0.85, 0) as never } },
+            { id: "selected", type: "line", source: "borders", paint: { "line-color": MAP.select, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 1.2, 6, 2.4], "line-opacity": st("sel", 1, 0) as never } },
             { id: "labels", type: "symbol", source: "labels", layout: {
               "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"],
               // Storlek 0 döljer etiketten (och dess kollisionsyta) tills man zoomat in tillräckligt.
@@ -113,21 +136,26 @@ export default function MapView(p: MapViewProps) {
           ],
         },
       });
+      map.addImage("hatch", hatch());
       map.touchZoomRotate.disableRotation();
       mapRef.current = map;
       map.on("load", () => { if (!cancelled) setReady(true); });
 
-      const ownerAt = (e: { point: { x: number; y: number } }) => {
+      const provinceAt = (e: { point: { x: number; y: number } }) => {
         const f = map.queryRenderedFeatures([e.point.x, e.point.y] as never, { layers: ["land"] })[0];
-        const tid = f?.properties?.id as string | undefined;
-        return tid ? props.current.world.territories[tid]?.owner ?? null : null;
+        return (f?.properties?.id as string | undefined) ?? null;
       };
-      map.on("click", (e) => { if (props.current.interactive !== false) props.current.onSelect?.(ownerAt(e)); });
+      map.on("click", (e) => {
+        if (props.current.interactive === false) return;
+        const pid = provinceAt(e);
+        props.current.onSelect?.(pid ? props.current.world.provinceOwner[pid] ?? null : null);
+      });
       map.on("mousemove", (e) => {
         if (props.current.interactive === false) return;
-        const id = ownerAt(e);
-        map.getCanvas().style.cursor = id ? "pointer" : "";
-        setHover(id ? { id, x: e.point.x, y: e.point.y } : null);
+        const pid = provinceAt(e);
+        const owner = pid ? props.current.world.provinceOwner[pid] : null;
+        map.getCanvas().style.cursor = owner ? "pointer" : "";
+        setHover(pid && owner ? { pid, x: e.point.x, y: e.point.y } : null);
       });
       map.on("mouseout", () => setHover(null));
 
@@ -143,51 +171,81 @@ export default function MapView(p: MapViewProps) {
     return () => { cancelled = true; cancelAnimationFrame(raf); mapRef.current?.remove(); mapRef.current = null; };
   }, []);
 
-  // Uppdatera färger, gränser och etiketter när världen eller läget ändras.
+  // Uppdatera färger, gränser, ockupation och etiketter när världen eller läget ändras.
   useEffect(() => {
-    const map = mapRef.current;
-    if (!ready || !map) return;
+    const map = mapRef.current, geo = geoRef.current;
+    if (!ready || !map || !geo) return;
     const w = p.world;
     const { colors, legend } = computeColors(w, p.mode, p.focus, p.perspective);
     p.onLegend?.(legend);
-    const owners = Object.values(w.territories).map((t) => `${t.id}:${t.owner}`).join();
-    const key = JSON.stringify(colors) + owners;
-    if (key !== lastKey.current) {
-      lastKey.current = key;
-      const fill = ["match", ["get", "id"], ...Object.values(w.territories).flatMap((t) => [t.id, (t.owner && colors[t.owner]) || MAP.unowned]), MAP.unowned];
-      map.setPaintProperty("land", "fill-color", fill as ExpressionSpecification);
-      map.setFilter("borders", ["!=", ownerExpr(w, "a"), ownerExpr(w, "b")]);
-      (map.getSource("labels") as GeoJSONSource).setData(labelData(w));
+    const hl = new Set(p.highlight ?? []);
+    const hoverOwner = hover ? w.provinceOwner[hover.pid] : null;
+    lastHover.current = hoverOwner ?? null;
+
+    // Provinser: färg (ägare, eller kontrollant i konfliktläget) och ockupation.
+    for (const f of geo.provinces.features) {
+      const pid = f.properties.id;
+      const owner = w.provinceOwner[pid] ?? null;
+      const ctrl = w.occupied[pid];
+      const colorOf = p.mode === "conflicts" && ctrl ? ctrl : owner;
+      const c = (colorOf && colors[colorOf]) || MAP.unowned;
+      const key = `${c}|${ctrl ? 1 : 0}|${owner && owner === hoverOwner ? 1 : 0}`;
+      if (provCache.current.get(pid) === key) continue;
+      provCache.current.set(pid, key);
+      map.setFeatureState({ source: "provinces", id: pid }, { c, occ: ctrl ? 1 : 0, hov: owner && owner === hoverOwner ? 1 : 0 });
     }
-    map.setFilter("player", ["in", ["get", "id"], ["literal", territoriesOf(w, [w.playerId])]]);
-    map.setFilter("selected", ["in", ["get", "id"], ["literal", territoriesOf(w, [p.selected])]]);
-    map.setFilter("highlight", ["in", ["get", "id"], ["literal", territoriesOf(w, p.highlight ?? [])]]);
-  }, [ready, p.rev, p.world, p.mode, p.focus, p.perspective, p.selected, p.highlight]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Gränssegment: nationsgräns, front och konturer för spelare, markerat land och höjdpunkter.
+    const ownSig = Object.values(w.provinceOwner).join();
+    const sig = ownSig + JSON.stringify(w.occupied) + w.wars.map((x) => x.attackers.join() + "/" + x.defenders.join()).join(";") + `|${w.playerId}|${p.selected}|${[...hl].join()}`;
+    if (sig !== lastSig.current) { lastSig.current = sig; geo.borders.features.forEach((f, i) => {
+      const { a, b } = f.properties;
+      const oa = w.provinceOwner[a] ?? null, ob = b === "~" ? null : w.provinceOwner[b] ?? null;
+      const ca = controllerOf(w, a), cb = b === "~" ? null : controllerOf(w, b);
+      const nat = b !== "~" && oa !== ob ? 1 : 0;
+      const front = b !== "~" && ca && cb && ca !== cb && isAtWar(w, ca, cb) ? 1 : 0;
+      const edge = (id: string | null) => (id ? ((oa === id) !== (ob === id) ? 1 : 0) : 0);
+      const hlv = hl.size ? (((oa && hl.has(oa)) ? 1 : 0) !== ((ob && hl.has(ob)) ? 1 : 0) ? 1 : 0) : 0;
+      const state = { nat, front, pl: edge(w.playerId), sel: edge(p.selected), hl: hlv };
+      const key = `${nat}${front}${state.pl}${state.sel}${hlv}`;
+      if (borderCache.current.get(i) === key) return;
+      borderCache.current.set(i, key);
+      map.setFeatureState({ source: "borders", id: i }, state);
+    }); }
+    const names = Object.values(w.countries).filter((c) => c.alive).map((c) => c.name).join();
+    if (ownSig + names === lastOwnSig.current) return;
+    lastOwnSig.current = ownSig + names;
+    const labels = labelData(w);
+    const lk = JSON.stringify(labels.features.map((x) => [x.properties.id, x.properties.name, x.geometry.coordinates]));
+    if (lk !== lastLabels.current) {
+      lastLabels.current = lk;
+      (map.getSource("labels") as GeoJSONSource).setData(labels);
+    }
+  }, [ready, p.rev, p.world, p.mode, p.focus, p.perspective, p.selected, p.highlight, hover?.pid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map) return;
-    map.setFilter("hover", ["in", ["get", "id"], ["literal", hover ? territoriesOf(p.world, [hover.id]) : []]]);
-  }, [ready, hover, p.world]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!ready || !map || !p.flyTo || !COUNTRY_LABELS[p.flyTo]) return;
-    const l = COUNTRY_LABELS[p.flyTo];
+    if (!ready || !map || !p.flyTo) return;
+    const l = labelPoint(p.world, p.flyTo, COUNTRY_LABELS[p.flyTo]);
+    if (!l) return;
     map.flyTo({ center: [l.x, l.y], zoom: Math.max(map.getZoom(), 2.4), duration: 900, essential: false });
-  }, [ready, p.flyTo, p.flyKey]);
+  }, [ready, p.flyTo, p.flyKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const hoverInfo = hover && p.world.countries[hover.id];
-  const rel = hoverInfo && hover!.id !== p.world.playerId ? getRelation(p.world, hover!.id, p.world.playerId) : null;
+  const hp = hover ? PROVINCE[hover.pid] : null;
+  const hoverOwner = hover ? p.world.provinceOwner[hover.pid] : null;
+  const hoverInfo = hoverOwner ? p.world.countries[hoverOwner] : null;
+  const occ = hover ? p.world.occupied[hover.pid] : null;
+  const rel = hoverInfo && hoverOwner !== p.world.playerId ? getRelation(p.world, hoverOwner!, p.world.playerId) : null;
 
   return (
     <div className="absolute inset-0 bg-space" data-testid="map">
       <div ref={el} className="h-full w-full" />
       {!ready && <div className="absolute inset-0 grid place-items-center text-xs tracking-[0.2em] text-ink-3 uppercase">Loading map</div>}
-      {hoverInfo && (
+      {hoverInfo && hp && (
         <div className="pointer-events-none absolute z-10 rounded-sm border border-line bg-panel/95 px-2.5 py-1.5 text-xs shadow-overlay"
-          style={{ left: Math.min(hover!.x + 14, (el.current?.clientWidth ?? 9999) - 200), top: hover!.y + 14 }}>
+          style={{ left: Math.min(hover!.x + 14, (el.current?.clientWidth ?? 9999) - 220), top: hover!.y + 14 }}>
           <div className="font-medium text-ink">{hoverInfo.name}</div>
+          <div className="text-ink-3">{hp.name}{hp.capital && hp.t === hoverOwner ? ` · capital ${hp.capital}` : ""}</div>
+          {occ && <div className="text-danger">Occupied by {p.world.countries[occ]?.name ?? occ}</div>}
           {rel !== null && <div className="text-ink-3">Relation to us: <span className="tabular text-ink-2">{Math.round(rel)}</span> · {relationLevel(rel).label}</div>}
         </div>
       )}

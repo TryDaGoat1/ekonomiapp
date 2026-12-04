@@ -32,7 +32,13 @@ interface GameStore {
   menuOpen: boolean;
   lastAutosave: string | null;
   fly: { id: string; n: number } | null;
+  /** Stora världsnyheter som visas som extra ruta (kö). */
+  breaking: NewsItem[];
+  /** Id för beslutssituation som visas som dialog. */
+  dilemmaId: string | null;
   flyTo(id: string): void;
+  dismissBreaking(): void;
+  showDilemma(id: string | null): void;
 
   setScreen(s: Screen): void;
   newGame(countryId: string): void;
@@ -60,7 +66,10 @@ export const useGame = create<GameStore>((set, get) => ({
   screen: "menu", world: null, rev: 0, paused: true, speed: 1, selected: null, focus: null,
   mapMode: "political", perspective: "them", panels: { left: true, right: true, bottom: true },
   sheet: null, newsDetail: null, highlight: [], busy: false, unread: 0, menuOpen: false, lastAutosave: null, fly: null,
+  breaking: [], dilemmaId: null,
   flyTo: (id) => set({ fly: { id, n: (get().fly?.n ?? 0) + 1 }, selected: id }),
+  dismissBreaking: () => set({ breaking: get().breaking.slice(1), highlight: [] }),
+  showDilemma: (dilemmaId) => set({ dilemmaId }),
 
   setScreen: (screen) => set({ screen }),
   newGame(countryId) {
@@ -71,13 +80,13 @@ export const useGame = create<GameStore>((set, get) => ({
       `Welcome to the cabinet room. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
       `stability ${Math.round(c.stats.stability)}/100 and approval ${Math.round(c.stats.approval)}. Time is paused. Ask for a briefing or give your first order.`,
       meta: { speaker: "Chief of Staff", choices: [{ label: "Situation briefing", command: "What is our situation?" }] } });
-    set({ world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
+    set({ breaking: [], dilemmaId: null, world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
     void get().saveGame("Autosave", true);
   },
   async loadGame(slot) {
     const w = await storage.load(slot).catch(() => null);
     if (!w) return false;
-    set({ world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
+    set({ breaking: [], dilemmaId: null, world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
     return true;
   },
   async saveGame(name, auto = false) {
@@ -107,11 +116,16 @@ export const useGame = create<GameStore>((set, get) => ({
           { label: "Accept terms", command: `/accept-counter ${n.negotiation.id}` },
           { label: "Reject", command: `/reject-counter ${n.negotiation.id}` }] : undefined } });
     }
-    const relevant = report.news.filter((n) => n.importance >= 3 || n.countries.includes(w.playerId)).slice(0, MAX_TICK_REPORT_MSGS);
+    const relevant = report.news.filter((n) => n.importance >= 3 || (n.countries.includes(w.playerId) && n.importance >= 2)).slice(0, MAX_TICK_REPORT_MSGS);
     for (const n of relevant) notes.push(newsMessage(w, n));
+    for (const d of report.dilemmas) notes.push({ id: newId(w, "m"), date: w.date, role: "advisor", text: `Decision required: ${d.title}. ${d.text}`,
+      meta: { speaker: "Cabinet Office", choices: d.options.map((o, i) => ({ label: o.label, command: `/choose ${d.id} ${i}` })) } });
     if (notes.length) w.chat.push(...notes);
     const pause = report.shouldPause;
-    set({ rev: get().rev + 1, paused: pause ? true : get().paused, unread: get().unread + notes.length });
+    const showBreaking = w.settings.autoPauseImportance > 0 ? report.breaking.slice(0, 3) : [];
+    set({ rev: get().rev + 1, paused: pause ? true : get().paused, unread: get().unread + notes.length,
+      breaking: [...get().breaking, ...showBreaking].slice(0, 5),
+      dilemmaId: report.dilemmas[0]?.id ?? get().dilemmaId });
     if (w.date.endsWith("-01") || pause) void get().saveGame("Autosave", true);
   },
   setPaused: (paused) => { set({ paused }); if (paused) void get().saveGame("Autosave", true); },

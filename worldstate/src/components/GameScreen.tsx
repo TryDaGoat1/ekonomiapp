@@ -6,6 +6,8 @@ import type { LegendItem } from "@/map/modes";
 import { useGame } from "@/store/game";
 import { Icon, IconButton, cx } from "@/ui/primitives";
 import AdvisorPanel from "./AdvisorPanel";
+import BreakingNews from "./BreakingNews";
+import DilemmaModal from "./DilemmaModal";
 import CountryPanel from "./CountryPanel";
 import GameMenu from "./GameMenu";
 import MapModeBar from "./MapModeBar";
@@ -101,6 +103,8 @@ export default function GameScreen() {
         </div>
       )}
       {g.newsDetail && <NewsDetail />}
+      <BreakingNews />
+      <DilemmaModal />
       {g.menuOpen && <GameMenu />}
     </div>
   );

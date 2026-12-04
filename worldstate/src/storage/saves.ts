@@ -3,6 +3,8 @@
  * utan att resten av spelet ändras. Version 1 använder localStorage.
  */
 import { SCHEMA_VERSION } from "@/engine/scenario";
+import { initialProvinceOwners } from "@/engine/provinces";
+import { initialMovements } from "@/engine/separatism";
 import { STATS } from "@/engine/stats";
 import type { WorldState } from "@/engine/types";
 
@@ -51,6 +53,11 @@ export function migrate(w: WorldState): WorldState {
   if (!w || typeof w !== "object" || !w.countries) throw new Error("Invalid save file");
   for (const c of Object.values(w.countries))
     for (const s of STATS) if (typeof c.stats[s.id] !== "number") c.stats[s.id] = s.default;
+  // Schema 2: provinser, ockupation, självständighetsrörelser och beslutssituationer.
+  if (!w.provinceOwner) w.provinceOwner = initialProvinceOwners(w);
+  w.occupied ??= {};
+  w.movements ??= initialMovements();
+  w.dilemmas ??= [];
   w.schemaVersion = SCHEMA_VERSION;
   return w;
 }

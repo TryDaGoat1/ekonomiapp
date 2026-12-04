@@ -9,6 +9,9 @@ import { useGame } from "@/store/game";
 import { fmtStat, fmtUsdBn, govLabel } from "@/ui/format";
 import { Badge, Button, Flag, Meter, PanelHeader, Tabs, cx } from "@/ui/primitives";
 import { profileOf } from "./CountrySelect";
+import WarStatus from "./WarStatus";
+import { SEPARATISTS } from "@/engine/provinces";
+import { parentOf } from "@/engine/separatism";
 
 type Tab = "overview" | "economy" | "politics" | "military" | "diplomacy";
 
@@ -40,6 +43,7 @@ export default function CountryPanel({ onCollapse, collapseIcon }: { onCollapse?
         </div>
       </div>
       {!isPlayer && <RelationBox />}
+      <WarStatus w={w} id={id} />
       <Tabs<Tab> value={tab} onChange={setTab} tabs={[
         { id: "overview", label: t("tab.overview") }, { id: "economy", label: t("tab.economy") }, { id: "politics", label: t("tab.politics") },
         { id: "military", label: t("tab.military") }, { id: "diplomacy", label: t("tab.diplomacy") },
@@ -61,6 +65,17 @@ export default function CountryPanel({ onCollapse, collapseIcon }: { onCollapse?
           </dl>
         )}
         {(tab === "economy" || tab === "politics" || tab === "military") && <StatList cat={tab} />}
+        {tab === "politics" && SEPARATISTS.some((m) => parentOf(w, m) === id && w.movements[m.id]?.status !== "independent") && (
+          <div className="mt-3 space-y-2 border-t border-line pt-3">
+            <div className="label">Independence movements</div>
+            {SEPARATISTS.filter((m) => parentOf(w, m) === id && w.movements[m.id]?.status !== "independent").map((m) => (
+              <div key={m.id} className="text-xs">
+                <div className="flex justify-between"><span className="text-ink-2">{m.name}</span><span className="tabular text-ink-3">{Math.round(w.movements[m.id].support)}% · {w.movements[m.id].status}</span></div>
+                <Meter value={w.movements[m.id].support} tone={w.movements[m.id].support > 50 ? "warn" : "accent"} />
+              </div>
+            ))}
+          </div>
+        )}
         {tab === "military" && (
           <dl className="mt-1">
             <Row k="Defense budget" v={fmtUsdBn(defenseBudgetUsdBn(s))} />

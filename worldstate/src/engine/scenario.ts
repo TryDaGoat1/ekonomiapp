@@ -4,9 +4,11 @@ import baseTerritories from "@/data/generated/territories.json";
 import * as C from "@/data/curated";
 import { generateRelations } from "./relationGen";
 import { STATS } from "./stats";
+import { PROVINCES, initialProvinceOwners } from "./provinces";
+import { initialMovements } from "./separatism";
 import type { CountryState, Territory, WorldState } from "./types";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const SCENARIO = { id: "world-2026", name: "World 2026", startDate: "2026-01-01" };
 
 type Base = (typeof baseCountries)[number];
@@ -88,6 +90,10 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
     playerId,
     countries,
     territories,
+    provinceOwner: {},
+    occupied: {},
+    movements: initialMovements(),
+    dilemmas: [],
     relationIds: Object.keys(countries).sort(),
     relations: [],
     relationBaseline: [],
@@ -96,7 +102,7 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
       members: t.members.split(" ").filter((m) => m in countries), hub: t.hub,
       obligations: t.obligations, founded: t.founded, active: true,
     })),
-    wars: C.WARS.map((x) => ({ ...x })),
+    wars: C.WARS.map((x) => ({ ...x, exhaustion: [52, 58] as [number, number] })),
     sanctions: [...new Set(C.SANCTIONS.map(([a, b]) => `${a}>${b}`))],
     negotiations: [],
     scheduled: [],
@@ -107,10 +113,23 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
     settings: { autoPauseImportance: 3, difficulty: "standard" },
     nextId: 1,
   };
+  w.provinceOwner = initialProvinceOwners(w);
+  w.occupied = initialOccupation();
   generateRelations(w, { borders: BORDERS });
   return w;
 }
 
 export function newId(w: WorldState, prefix: string): string {
   return `${prefix}_${(w.nextId++).toString(36)}`;
+}
+
+/** Ockupation vid start (de facto-kontroll 2026). */
+const START_OCCUPATION: { by: string; territory: string; names: string[] }[] = [
+  { by: "RUS", territory: "UKR", names: ["Crimea", "Sevastopol", "Luhans'k", "Donets'k"] },
+];
+export function initialOccupation(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const o of START_OCCUPATION)
+    for (const p of PROVINCES) if (p.t === o.territory && o.names.includes(p.name)) out[p.id] = o.by;
+  return out;
 }

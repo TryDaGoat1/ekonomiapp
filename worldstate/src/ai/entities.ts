@@ -1,6 +1,7 @@
 /** Identifierar länder och avtal i fritext – vanlig programmering, inga AI-anrop. */
 import { ALT_NAMES } from "@/engine/scenario";
 import type { WorldState } from "@/engine/types";
+import { editDistance } from "./normalize";
 
 const ALIASES: Record<string, string> = {
   US: "USA", USA: "USA", America: "USA", "United States": "USA", Americans: "USA", Washington: "USA",
@@ -12,6 +13,15 @@ const ALIASES: Record<string, string> = {
   Turkey: "TUR", Turkish: "TUR", Indian: "IND", Japanese: "JPN", Tokyo: "JPN", Taiwanese: "TWN", Polish: "POL",
   Italian: "ITA", Spanish: "ESP", Brazilian: "BRA", Mexican: "MEX", Canadian: "CAN", Australian: "AUS", Vatican: "VAT",
   "Czech Republic": "CZE", Czechia: "CZE", "Ivory Coast": "CIV", Burma: "MMR", Palestine: "PSE", Kosovo: "UNK",
+  // Svenska namn
+  Ryssland: "RUS", Kanada: "CAN", Tyskland: "DEU", Frankrike: "FRA", Norge: "NOR", Danmark: "DNK", Kina: "CHN", Sverige: "SWE",
+  Storbritannien: "GBR", Spanien: "ESP", Italien: "ITA", Polen: "POL", Nederländerna: "NLD", Belgien: "BEL", Schweiz: "CHE",
+  Österrike: "AUT", Grekland: "GRC", Turkiet: "TUR", Ungern: "HUN", Tjeckien: "CZE", Rumänien: "ROU", Estland: "EST", Lettland: "LVA",
+  Litauen: "LTU", Vitryssland: "BLR", Belarus: "BLR", Sydkorea: "KOR", Nordkorea: "PRK", Indien: "IND", Brasilien: "BRA", Mexiko: "MEX",
+  Sydafrika: "ZAF", Egypten: "EGY", Saudiarabien: "SAU", Irak: "IRQ", Syrien: "SYR", Libanon: "LBN", Marocko: "MAR", Algeriet: "DZA",
+  Australien: "AUS", "Nya Zeeland": "NZL", Island: "ISL", Irland: "IRL", Kroatien: "HRV", Serbien: "SRB", Bulgarien: "BGR",
+  Ukraina: "UKR", Georgien: "GEO", Armenien: "ARM", Azerbajdzjan: "AZE", Kazakstan: "KAZ", Mongoliet: "MNG", Vietnam: "VNM",
+  Indonesien: "IDN", Filippinerna: "PHL", Thailand: "THA", Argentina: "ARG", Colombia: "COL", Kuba: "CUB", Etiopien: "ETH",
 };
 
 interface Entry { re: RegExp; id: string; len: number }
@@ -54,7 +64,25 @@ export function findCountries(w: WorldState, text: string): string[] {
     const i = text.toLowerCase().indexOf(c.name.toLowerCase());
     return i < 0 ? 999 : i;
   };
+  if (!found.length) return fuzzyCountries(w, text);
   return found.sort((a, b) => pos(a) - pos(b));
+}
+
+/** Stavfelstolerant reserv: jämför ord och ordpar mot landsnamn ("Canda" → Kanada). */
+function fuzzyCountries(w: WorldState, text: string): string[] {
+  const words = text.toLowerCase().split(/[^\p{L}]+/u).filter((x) => x.length >= 4);
+  const grams = [...words, ...words.slice(1).map((x, i) => `${words[i]} ${x}`)];
+  const names: [string, string][] = [];
+  for (const c of Object.values(w.countries)) if (c.alive) { names.push([c.name.toLowerCase(), c.id]); for (const n of ALT_NAMES[c.id] ?? []) if (n.length > 4) names.push([n.toLowerCase(), c.id]); }
+  for (const [n, id] of Object.entries(ALIASES)) if (n.length > 4 && w.countries[id]?.alive) names.push([n.toLowerCase(), id]);
+  const out: string[] = [];
+  for (const g of grams) {
+    const max = g.length <= 5 ? 1 : 2;
+    let best: string | null = null, bd = max + 1;
+    for (const [n, id] of names) { const d = editDistance(g, n, max); if (d < bd) { bd = d; best = id; } }
+    if (best && !out.includes(best)) out.push(best);
+  }
+  return out;
 }
 
 export function findTreaties(w: WorldState, text: string): string[] {

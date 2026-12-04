@@ -63,9 +63,8 @@ const territoriesFc = feature(simple, tObj);
 const out = topology({ t: territoriesFc, b: { type: "FeatureCollection", features: borders } }, 1e5);
 const coastTopo = topology({ c: { type: "Feature", properties: {}, geometry: coast } }, 1e5);
 
-fs.mkdirSync(path.join(root, "public/data"), { recursive: true });
-fs.writeFileSync(path.join(root, "public/data/world.topo.json"), JSON.stringify(out));
-fs.writeFileSync(path.join(root, "public/data/coast.topo.json"), JSON.stringify(coastTopo));
+// Kartgeometrin byggs nu av build-provinces.mjs (provinser); här används admin 0 bara för basdata.
+void out; void coastTopo;
 
 // Basdata per land.
 const countries = states.map((c) => {
@@ -105,4 +104,4 @@ for (const c of countries) {
   fs.copyFileSync(path.join(root, "node_modules/flag-icons/flags/4x3", code + ".svg"), path.join(root, "public/flags", c.iso2 + ".svg"));
 }
 console.log(`stater ${countries.length}, territorier ${territories.length}, gränser ${borders.length}`);
-for (const f of ["world.topo.json", "coast.topo.json"]) console.log(f, (fs.statSync(path.join(root, "public/data", f)).size / 1024).toFixed(0), "KB");
+

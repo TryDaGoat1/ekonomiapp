@@ -5,6 +5,7 @@
 import { applyAll } from "@/engine/actions";
 import { acceptCounter, rejectCounter, startNegotiation } from "@/engine/negotiations";
 import { newId } from "@/engine/scenario";
+import { resolveDilemma } from "@/engine/dilemmas";
 import type { ChatMessage, WorldState } from "@/engine/types";
 import { buildContext } from "./context";
 import { mockProvider } from "./mock/provider";
@@ -30,6 +31,15 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
       const r = cmd[1] === "accept-counter" ? acceptCounter(w, n) : rejectCounter(w, n);
       out.push(msg(w, "advisor", r.message, { speaker: "Foreign Ministry" }));
     }
+    return finish(w, out);
+  }
+
+  const choose = text.match(/^\/choose\s+(\S+)\s+(\d+)/);
+  if (choose) {
+    const d = w.dilemmas.find((x) => x.id === choose[1]);
+    out[0].text = d?.options[Number(choose[2])]?.label ?? "Decision";
+    const r = resolveDilemma(w, choose[1], Number(choose[2]));
+    out.push(msg(w, r.ok ? "advisor" : "system", r.message, { speaker: "Cabinet Office" }));
     return finish(w, out);
   }
 

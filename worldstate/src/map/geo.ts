@@ -6,9 +6,10 @@ import type { FeatureCollection, Geometry } from "geojson";
 export const asset = (path: string) => path;
 
 export interface GeoData {
-  territories: FeatureCollection<Geometry, { id: string }>;
+  /** Provinser (id = provins-id). */
+  provinces: FeatureCollection<Geometry, { id: string }>;
+  /** Gränssegment mellan två provinser, eller kust (b = "~"). */
   borders: FeatureCollection<Geometry, { a: string; b: string }>;
-  coast: FeatureCollection;
 }
 
 let promise: Promise<GeoData> | null = null;
@@ -26,14 +27,10 @@ export function loadGlyphs(): Promise<Record<string, Uint8Array>> {
 
 export function loadGeo(): Promise<GeoData> {
   promise ??= (async () => {
-    const [world, coast] = await Promise.all([
-      fetch(asset("data/world.topo.json")).then((r) => r.json()),
-      fetch(asset("data/coast.topo.json")).then((r) => r.json()),
-    ]);
+    const topo = await fetch(asset("data/map.topo.json")).then((r) => r.json());
     return {
-      territories: feature(world, world.objects.t) as unknown as GeoData["territories"],
-      borders: feature(world, world.objects.b) as unknown as GeoData["borders"],
-      coast: { type: "FeatureCollection", features: [feature(coast, coast.objects.c) as never] },
+      provinces: feature(topo, topo.objects.p) as unknown as GeoData["provinces"],
+      borders: feature(topo, topo.objects.b) as unknown as GeoData["borders"],
     };
   })();
   return promise;

@@ -59,6 +59,43 @@ export interface War {
   defenders: CountryId[];
   started: ISODate;
   intensity: number;
+  /** Krigströtthet 0–100 för anfallar- resp. försvarssidan. */
+  exhaustion?: [number, number];
+  /** Hållning per land: offensiv ger snabbare framryckning men högre förluster. */
+  stance?: Record<CountryId, "offensive" | "defensive" | "normal">;
+  /** Antal erövrade provinser (statistik för nyheter och rådgivare). */
+  captures?: number;
+  /** Uppskattade stupade totalt (tusental, simulerat). */
+  casualties?: number;
+  /** Länder som stöder en sida med vapen och pengar utan att delta (land → 0 anfallare, 1 försvarare). */
+  support?: Record<CountryId, 0 | 1>;
+  /** Provinser vunna/förlorade sedan senaste lägesrapport [anfallare, försvarare]. */
+  recent?: [number, number];
+}
+
+/** Självständighetsrörelse (se data/generated/separatists.json). */
+export interface MovementState {
+  status: "dormant" | "referendum" | "independent" | "suppressed";
+  /** Stöd 0–100 för självständighet. */
+  support: number;
+  due?: ISODate;
+  /** Land som skapades vid självständighet. */
+  countryId?: CountryId;
+  /** Utländskt stöd (land → styrka). */
+  backers?: CountryId[];
+}
+
+/** Ett val som spelaren måste ta ställning till (händelse med alternativ). */
+export interface Dilemma {
+  id: string;
+  date: ISODate;
+  title: string;
+  text: string;
+  options: { label: string; hint: string; actions: unknown[] }[];
+  status: "open" | "resolved" | "expired";
+  expires: ISODate;
+  /** Standardval om spelaren inte svarar i tid. */
+  defaultOption: number;
 }
 
 export type NewsCategory =
@@ -75,6 +112,8 @@ export interface NewsItem {
   /** 1 = mindre, 2 = viktig, 3 = större världshändelse */
   importance: 1 | 2 | 3;
   consequences: string[];
+  /** Stor världshändelse som visas som extra nyhetsruta (nytt land, storkrig, kapitulation …). */
+  breaking?: boolean;
 }
 
 export type NegotiationKind = "alliance" | "trade" | "union" | "peace" | "join_treaty" | "custom";
@@ -152,6 +191,14 @@ export interface WorldState {
   playerId: CountryId;
   countries: Record<CountryId, CountryState>;
   territories: Record<string, Territory>;
+  /** Provinsernas legala ägare (källan för kartan och territoriell kontroll). */
+  provinceOwner: Record<string, CountryId | null>;
+  /** Ockuperade provinser: provins → kontrollerande land. */
+  occupied: Record<string, CountryId>;
+  movements: Record<string, MovementState>;
+  dilemmas: Dilemma[];
+  /** Vapenstillestånd: "A|B" → datum då nya krig mellan paret åter blir möjliga. */
+  truces?: Record<string, ISODate>;
   /** Ordningen för relationsmatrisen. */
   relationIds: CountryId[];
   /** Platt riktad matris: relations[i * n + j] = i:s syn på j (0–100). Diagonal = 100. */

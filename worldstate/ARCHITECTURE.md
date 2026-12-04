@@ -30,7 +30,15 @@ Statisk export har ingen server, så det kräver Vercel-funktioner – beslut ta
 `advanceDay` kör schemalagda händelser, dagliga världshändelser, förhandlingar och
 månatlig ekonomi/relationsdrift. All slump via seedad mulberry32 i `WorldState`.
 
+## Provinser, krig, rörelser, beslut
+- `engine/provinces.ts` statisk provinsdata + ägande/ockupation (`provinceOwner`, `occupied`).
+- `engine/war.ts` daglig krigsrunda, kapitulation, fred (`endWar`), eliminering av stater.
+- `engine/separatism.ts` självständighetsrörelser och `declareIndependence` (nya länder läggs till i relationsmatrisen).
+- `engine/dilemmas.ts` beslutssituationer; valen är vanliga motoråtgärder (`/choose id n`).
+- `ai/normalize.ts` stavfelsrättning, svenska → engelska, vardagliga fraser → kanoniska order.
+
 ## Karta
-Natural Earth 1:50m → 242 territorier med ägare; gränser lagras per par så interna gränser
-döljs vid sammanslagning. Etikettglyfer ligger som base64-JSON (`wsglyph://`-protokoll)
+Natural Earth 1:10m admin 1 → ~3 150 provinser (`scripts/build-provinces.mjs`); gränser lagras per provinspar
+och kust. Färger, ockupation (streckning), nationsgränser och frontlinjer sätts med MapLibre feature-state så att
+bara ändrade provinser ritas om. Etikettglyfer ligger som base64-JSON (`wsglyph://`-protokoll)
 eftersom artefaktvärden inte serverar `.pbf`.

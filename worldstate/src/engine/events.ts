@@ -8,8 +8,9 @@ import { evaluateProposal } from "./interest";
 import { startNegotiation } from "./negotiations";
 import { chance, nextRandom, pick } from "./rng";
 import { adjustBaseline, adjustMutual, getRelation, isAtWar } from "./relations";
-import { LANDLOCKED } from "./scenario";
-import { militaryStrength } from "./stats";
+import { BORDERS, LANDLOCKED } from "./scenario";
+import { clampStat, militaryStrength } from "./stats";
+import { inTruce } from "./war";
 import type { CountryState, NewsItem, ScheduledEvent, WorldState } from "./types";
 
 export function processScheduled(w: WorldState): string[] {
@@ -54,8 +55,12 @@ export function dailyWorldEvents(w: WorldState): NewsItem[] {
   if (chance(w, 0.025)) protests(w);
   if (chance(w, 0.012)) techBreakthrough(w);
   if (chance(w, 0.004)) coup(w);
-  if (chance(w, 0.003)) escalation(w);
+  if (chance(w, 0.0015)) escalation(w);
+  if (chance(w, 0.0015)) opportunisticWar(w);
   if (chance(w, 0.02)) warDevelopments(w);
+  if (chance(w, 0.0012)) accession(w);
+  if (chance(w, 0.003)) revolution(w);
+  if (chance(w, 0.0005)) globalShock(w);
   const idx = before ? w.news.findIndex((n) => n.id === before) : w.news.length;
   return w.news.slice(0, idx < 0 ? 0 : idx);
 }
@@ -104,7 +109,7 @@ function naturalDisaster(w: WorldState) {
   for (const d of donors) actions.push({ type: "relation", from: c.id, to: d.id, delta: 2, lasting: 0.6 });
   applyAll(w, actions);
   addNews(w, {
-    headline: `${cap(kind)} strikes ${c.name}`,
+    headline: `${cap(kind)} ${/s$/.test(kind) && !/locust/.test(kind) ? "hit" : "strikes"} ${c.name}`,
     body: `A ${severity > 0.7 ? "devastating" : "serious"} ${kind} has hit ${c.name}, disrupting the economy and displacing thousands.${donors.length ? ` ${donors.map((d) => d.name).join(", ")} pledged humanitarian aid.` : ""}`,
     countries: [c.id, ...donors.map((d) => d.id)], category: "disaster", importance: severity > 0.85 && c.stats.population > 30 ? 2 : 1,
     consequences: ["Lower growth", "Reduced stability"],
@@ -194,7 +199,7 @@ function coup(w: WorldState) {
       { type: "alignment", country: c.id, delta: -0.2 },
     ]);
   }
-  addNews(w, { headline: ok ? `Military seizes power in ${c.name}` : `Coup attempt fails in ${c.name}`, body: ok ? `Soldiers detained the president of ${c.name} and suspended the constitution. Regional organizations condemned the takeover.` : `Loyalist forces in ${c.name} put down an attempted military takeover.`, countries: [c.id], category: "politics", importance: ok ? 2 : 1, consequences: ok ? ["Military government", "Democracy suspended"] : ["Stability shaken"] });
+  addNews(w, { headline: ok ? `Military seizes power in ${c.name}` : `Coup attempt fails in ${c.name}`, body: ok ? `Soldiers detained the president of ${c.name} and suspended the constitution. Regional organizations condemned the takeover.` : `Loyalist forces in ${c.name} put down an attempted military takeover.`, countries: [c.id], category: "politics", importance: ok ? (c.stats.gdp > 200 ? 3 : 2) : 1, breaking: ok && c.stats.gdp > 200, consequences: ok ? ["Military government", "Democracy suspended"] : ["Stability shaken"] });
 }
 
 /** Mycket sällsynt: eskalering till krig mellan ärkefiender med gemensam gräns eller hög spänning. */
@@ -202,19 +207,44 @@ function escalation(w: WorldState) {
   const pairs: [CountryState, CountryState][] = [];
   for (const a of living(w)) for (const id of w.relationIds) {
     if (id <= a.id || id === w.playerId || a.id === w.playerId) continue;
-    if (getRelation(w, a.id, id) < 8 && getRelation(w, id, a.id) < 8 && !isAtWar(w, a.id, id)) pairs.push([a, w.countries[id]]);
+    if (getRelation(w, a.id, id) < 8 && getRelation(w, id, a.id) < 8 && !isAtWar(w, a.id, id) && !inTruce(w, a.id, id)) pairs.push([a, w.countries[id]]);
   }
   if (!pairs.length) return;
   const [a, b] = pick(w, pairs);
   const ma = militaryStrength(a.stats, a.nuclear), mb = militaryStrength(b.stats, b.nuclear);
   const [att, def] = ma >= mb ? [a, b] : [b, a];
-  if (a.nuclear && b.nuclear) {
+  // Demokratier inleder sällan krig; skyddade stater (starkare försvarsallierad) angrips inte.
+  const shielded = w.treaties.some((t) => t.active && t.obligations.includes("mutual_defense") && t.members.includes(def.id) && t.members.some((m) => m !== def.id && militaryStrength(w.countries[m]?.stats ?? {}, false) > Math.max(ma, mb)));
+  if (a.nuclear && b.nuclear || att.stats.democracy >= 60 || shielded || def.nuclear) {
     adjustMutual(w, a.id, b.id, -3);
     addNews(w, { headline: `Border clashes between ${a.name} and ${b.name}`, body: `Nuclear-armed rivals ${a.name} and ${b.name} exchanged fire along their frontier before international pressure forced a pause.`, countries: [a.id, b.id], category: "conflict", importance: 3 });
     return;
   }
   applyAll(w, [{ type: "war_declare", attacker: att.id, defender: def.id }]);
-  addNews(w, { headline: `War breaks out: ${att.name} attacks ${def.name}`, body: `After months of escalating tension, ${att.name} launched military operations against ${def.name}. The international community called for an immediate ceasefire.`, countries: [att.id, def.id], category: "conflict", importance: 3, consequences: ["New war", "Regional instability"] });
+  addNews(w, { headline: `War breaks out: ${att.name} attacks ${def.name}`, body: `After months of escalating tension, ${att.name} launched military operations against ${def.name}. The international community called for an immediate ceasefire.`, countries: [att.id, def.id], category: "conflict", importance: 3, breaking: true, consequences: ["New war", "Regional instability"] });
+}
+
+/** Auktoritär stat med militärt övertag angriper en svag, fientlig granne utan starka allierade. */
+function opportunisticWar(w: WorldState) {
+  const cands: [CountryState, CountryState][] = [];
+  for (const a of living(w)) {
+    if (a.id === w.playerId || a.stats.democracy > 45 || isAtWar(w, a.id)) continue;
+    const ma = militaryStrength(a.stats, false);
+    if (ma < 35) continue;
+    for (const bid of BORDERS[a.id] ?? []) {
+      const b = w.countries[bid];
+      if (!b?.alive || b.nuclear || isAtWar(w, bid) || getRelation(w, a.id, bid) > 22 || inTruce(w, a.id, bid)) continue;
+      if (ma < militaryStrength(b.stats, false) * 1.6) continue;
+      const protectedBy = w.treaties.some((t) => t.active && t.obligations.includes("mutual_defense") && t.members.includes(bid) && t.members.some((m) => m !== bid && militaryStrength(w.countries[m]?.stats ?? {}, false) > ma));
+      if (!protectedBy) cands.push([a, b]);
+    }
+  }
+  if (!cands.length) return;
+  const [a, b] = pick(w, cands);
+  applyAll(w, [{ type: "war_declare", attacker: a.id, defender: b.id }]);
+  const war = w.wars[w.wars.length - 1];
+  if (war) war.stance = { [a.id]: "offensive" };
+  addNews(w, { headline: `${a.name} invades ${b.name}`, body: `${a.name} launched a full-scale invasion of ${b.name} after months of border disputes. Columns of armor crossed the frontier at dawn. ${b.name} has appealed for international help.`, countries: [a.id, b.id], category: "conflict", importance: 3, breaking: true, consequences: ["New war", "Refugee flows expected", "Calls for sanctions"] });
 }
 
 function warDevelopments(w: WorldState) {
@@ -231,9 +261,65 @@ function warDevelopments(w: WorldState) {
     addNews(w, { headline: `Peace talks announced in ${war.name}`, body: `Delegations from ${a.name} and ${d.name} agreed to meet under international mediation.`, countries: [a.id, d.id], category: "conflict", importance: 2 });
     return;
   }
-  const loser = chance(w, 0.5) ? a : d;
-  applyAll(w, [{ type: "stat", country: loser.id, stat: "stability", delta: -1 }, { type: "stat", country: loser.id, stat: "approval", delta: -1 }]);
-  addNews(w, { headline: `${pick(w, ["Heavy fighting continues", "New offensive reported", "Drone strikes intensify", "Frontline stalemate persists"])} in ${war.name}`, body: `Fighting between ${a.name} and ${d.name} continued with significant losses. ${loser.name} faces growing domestic pressure.`, countries: [a.id, d.id], category: "conflict", importance: 1 });
 }
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** Kandidatländer ansluter till NATO eller EU när relationerna till medlemmarna är goda. */
+const CANDIDATES: Record<string, string[]> = {
+  eu: ["UKR", "MDA", "GEO", "SRB", "MNE", "ALB", "MKD", "BIH", "UNK", "ISL", "NOR", "CHE", "TUR", "ARM"],
+  nato: ["UKR", "GEO", "BIH", "MDA", "IRL", "AUT", "CHE", "SRB", "UNK", "CYP", "MLT", "ARM", "AZE"],
+};
+function accession(w: WorldState) {
+  const tid = pick(w, ["eu", "nato"]);
+  const t = w.treaties.find((x) => x.id === tid && x.active);
+  if (!t) return;
+  const opts = CANDIDATES[tid].filter((id) => w.countries[id]?.alive && !t.members.includes(id) && !isAtWar(w, id) && id !== w.playerId);
+  if (!opts.length) return;
+  const c = w.countries[pick(w, opts)];
+  const avg = t.members.reduce((s, m) => s + getRelation(w, m, c.id), 0) / t.members.length;
+  const own = t.members.reduce((s, m) => s + getRelation(w, c.id, m), 0) / t.members.length;
+  if (avg < 58 || own < 60 || c.alignment < 0.2 || (tid === "eu" && c.stats.democracy < 60)) {
+    if (avg >= 50 && own >= 58 && chance(w, 0.4))
+      addNews(w, { headline: `${c.name} formally applies to join ${t.short === "EU" ? "the EU" : t.short}`, body: `${c.name} submitted a membership application. Accession talks could take years.`, countries: [c.id], category: "treaty", importance: 2 });
+    return;
+  }
+  applyAll(w, [{ type: "treaty_join", treatyId: t.id, country: c.id }, ...t.members.map((m) => ({ type: "relation" as const, from: m, to: c.id, delta: 5, mutual: true, lasting: 0.8 }))]);
+  addNews(w, { headline: `${c.name} joins ${t.short === "EU" ? "the EU" : t.short}`, body: `After years of negotiations, ${c.name} became the newest member of the ${t.name}. ${tid === "nato" ? "Moscow condemned the enlargement." : "The bloc's leaders hailed a historic day."}`, countries: [c.id], category: "treaty", importance: 3, breaking: true, consequences: [tid === "nato" ? "New mutual defense commitment" : "Joins the single market", "Geopolitical map shifts"] });
+  if (tid === "nato" && w.countries.RUS?.alive) adjustMutual(w, "RUS", c.id, -10);
+}
+
+/** Massprotester fäller en regering i ett instabilt land: ny regim, ny utrikespolitisk kurs. */
+function revolution(w: WorldState) {
+  const cands = living(w).filter((c) => c.stats.stability < 25 && c.stats.approval < 30 && c.id !== w.playerId);
+  if (!cands.length) return;
+  const c = pick(w, cands);
+  const toDemocracy = chance(w, 0.5);
+  applyAll(w, [
+    { type: "government", country: c.id, government: toDemocracy ? "transitional" : "military_junta" },
+    { type: "stat", country: c.id, stat: "democracy", delta: toDemocracy ? 15 : -12 },
+    { type: "stat", country: c.id, stat: "stability", delta: 12 },
+    { type: "stat", country: c.id, stat: "approval", delta: 30 },
+    { type: "alignment", country: c.id, delta: (toDemocracy ? 1 : -1) * (0.2 + nextRandom(w) * 0.3) },
+  ]);
+  addNews(w, { headline: `Revolution in ${c.name}: government falls`, body: `After weeks of mass protests, the government of ${c.name} has collapsed. ${toDemocracy ? "A transitional council promised free elections within a year." : "The army stepped in and announced a national salvation council."}`, countries: [c.id], category: "politics", importance: 3, breaking: c.stats.population > 10, consequences: ["Regime change", "Foreign policy realignment"] });
+}
+
+/** Sällsynta globala chocker som påverkar alla länder. */
+function globalShock(w: WorldState) {
+  const kind = pick(w, ["oil", "finance", "pandemic"] as const);
+  const all = living(w);
+  for (const c of all) {
+    const exporter = ["SAU", "RUS", "ARE", "KWT", "QAT", "IRQ", "NOR", "NGA", "AGO", "DZA", "KAZ", "IRN", "VEN", "OMN", "LBY"].includes(c.id);
+    if (kind === "oil") { c.stats.inflation += exporter ? 0.3 : 1.2; c.stats.gdpGrowth += exporter ? 0.8 : -0.6; }
+    if (kind === "finance") { c.stats.gdpGrowth -= 1 + c.stats.tradeOpenness / 150; c.stats.unemployment += 0.8; c.stats.approval -= 3; }
+    if (kind === "pandemic") { c.stats.gdpGrowth -= 1.5; c.stats.stability -= 3; c.stats.budgetBalance -= 1; }
+    for (const k of ["inflation", "gdpGrowth", "unemployment", "approval", "stability", "budgetBalance"]) c.stats[k] = clampStat(k, c.stats[k]);
+  }
+  const t = {
+    oil: ["Oil prices surge 60% as supply shock hits world markets", "A sudden supply disruption sent crude prices to multi-year highs. Importers face inflation; exporters enjoy a windfall."],
+    finance: ["Global financial crisis: markets crash worldwide", "A wave of bank failures spread from major financial centers. Stock markets lost a quarter of their value in a week."],
+    pandemic: ["WHO declares new pandemic", "A fast-spreading respiratory virus has been detected on several continents. Governments are imposing travel restrictions."],
+  }[kind];
+  addNews(w, { headline: t[0], body: t[1], countries: [w.playerId], category: kind === "pandemic" ? "society" : "economy", importance: 3, breaking: true, consequences: ["Affects every country", "Growth falls"] });
+}

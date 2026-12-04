@@ -31,6 +31,7 @@ export default function NewsPanel({ onCollapse, collapseIcon = "down" }: { onCol
             <button onClick={() => g.openNews(n.id)} className="flex w-full items-baseline gap-3 px-3 py-1.5 text-left transition-colors duration-150 hover:bg-raised">
               <span className="tabular w-20 shrink-0 text-[11px] text-ink-3">{formatDate(n.date)}</span>
               <span className={cx("w-1.5 shrink-0 self-center rounded-full", n.importance === 3 ? "h-1.5 bg-danger" : n.importance === 2 ? "h-1.5 bg-warn" : "h-1 bg-line-strong")} />
+              {n.breaking && <Badge tone="danger">Breaking</Badge>}
               <span className={cx("flex-1 truncate text-sm", n.importance >= 2 ? "text-ink" : "text-ink-2")}>{n.headline}</span>
               <span className="hidden text-[10px] text-ink-3 uppercase sm:block">{n.category}</span>
             </button>

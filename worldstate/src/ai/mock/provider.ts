@@ -11,6 +11,10 @@ import { militaryStrength } from "@/engine/stats";
 import type { CountryState, WorldState } from "@/engine/types";
 import type { DecisionContext } from "../context";
 import type { AIProvider, AITools, DecisionResponse } from "../types";
+import { normalize } from "../normalize";
+import { SEPARATISTS } from "@/engine/provinces";
+import { parentOf } from "@/engine/separatism";
+import { sideOf, sidePower, warScore } from "@/engine/war";
 
 type R = DecisionResponse;
 interface Ctx { ctx: DecisionContext; w: Readonly<WorldState>; low: string; p: CountryState; t: CountryState[]; num: number | null }
@@ -31,7 +35,11 @@ function needTarget(c: Ctx, what: string): R | null {
 }
 
 const INTENTS: { re: RegExp; fn: (c: Ctx) => R }[] = [
-  { re: /^(what|how|who|why|should|status|brief|advise|advice|recommend|summar)|\?\s*$/, fn: briefing },
+  { re: /^(what|how|who|why|should|status|brief|advise|advice|recommend|summar|tell me|show me)|\?\s*$/, fn: briefing },
+  { re: /\b(offensive|defensive)\b/, fn: stance },
+  { re: /\bmobilize\b/, fn: mobilize },
+  { re: /\barm\b/, fn: armSupport },
+  { re: /\bindependen/, fn: independence },
   { re: /\b(declare war|invade|invasion|attack|military (strike|operation)|go to war)\b/, fn: war },
   { re: /\b(peace|ceasefire|cease-fire|armistice|end the war|mediate|resolve the (conflict|war))\b/, fn: peace },
   { re: /\b(lift|remove|end|drop)\b.*\b(sanction|embargo)/, fn: (c) => sanctions(c, false) },
@@ -50,7 +58,7 @@ const INTENTS: { re: RegExp; fn: (c: Ctx) => R }[] = [
   { re: /\b(migration|immigration|asylum|refugee|border control)/, fn: migration },
   { re: /\b(recogni[sz]e)/, fn: recognize },
   { re: /\b(condemn|denounce|critici[sz]e|expel|recall (our )?ambassador|break (off )?(diplomatic )?relations|cut ties)\b/, fn: worsen },
-  { re: /\b(improve|strengthen|deepen|repair|normali[sz]e|visit|praise|support|aid|help|cooperat|friendship|apolog|reach out|dialogue|talks with)\b/, fn: improve },
+  { re: /\b(improve|strengthen|deepen|repair|normali[sz]e|visit|praise|support|aid|help|cooperat|friend|apolog|reach out|dialogue|talks with|relations?|relationship|ties|better|closer|congratulat|thank|welcome|invite|partner|engage)/, fn: improve },
 ];
 
 export const mockProvider: AIProvider = {
@@ -58,7 +66,7 @@ export const mockProvider: AIProvider = {
   async decide(ctx: DecisionContext, tools: AITools) {
     const w = tools.world;
     const c: Ctx = {
-      ctx, w, low: ctx.input.toLowerCase().trim(), p: w.countries[ctx.player.id],
+      ctx, w, low: normalize(ctx.input), p: w.countries[ctx.player.id],
       t: ctx.targets.map((x) => w.countries[x.id]), num: parseNum(ctx.input),
     };
     if (/\b(our neighbou?rs|neighbou?ring countries|all neighbou?rs)\b/.test(c.low) && !c.t.length)
@@ -126,7 +134,8 @@ function briefing(c: Ctx): R {
 }
 
 // ---------- Säkerhet ----------
-function war(c: Ctx): R {
+function war(c: Ctx): R { return war_(c); }
+function war_(c: Ctx): R {
   const miss = needTarget(c, "go to war"); if (miss) return miss;
   const { w, p } = c, t = c.t[0];
   if (isAtWar(w, p.id, t.id)) return base(c, "war", { verdict: "rejected", feasibility: 0, interpretation: `We are already at war with ${t.name}.`, narrative: "Consider peace talks instead." });
@@ -544,15 +553,142 @@ function migration(c: Ctx): R {
     ] });
 }
 
+/**
+ * Okänd formulering: gissa avsikten i stället för att be om förtydligande.
+ * Med ett land i texten tolkas tonen (positiv/negativ); utan land blir det ett nationellt initiativ.
+ */
+const NEGATIVE = /\b(against|enemy|enemies|hostile|hate|angry|retaliat|isolate|weaken|pressure|confront|stop|block|ban|boycott|deter|scare|intimidat|cut|reduce ties|distance)\b/;
 function fallback(c: Ctx): R {
-  return base(c, "unknown", { verdict: "clarify", feasibility: 0,
-    interpretation: "I could not map this to a concrete policy.",
-    narrative: "The local simulation understands decisions about diplomacy, alliances, trade, sanctions, organizations, unions, taxes, investments, currency, defense, migration, government and war. Try being more specific.",
-    choices: [
-      { label: "Briefing", command: "What is our situation?" },
-      { label: "Invest in infrastructure", command: "Invest in national infrastructure" },
-      { label: "Lower taxes 2%", command: "Lower income tax by 2%" },
-    ] });
+  if (c.t.length) {
+    const r = NEGATIVE.test(c.low) ? worsen(c) : improve(c);
+    r.interpretation = `Interpreted as: ${r.interpretation.charAt(0).toLowerCase()}${r.interpretation.slice(1)}`;
+    r.narrative = `I took your instruction as ${NEGATIVE.test(c.low) ? "a call to put pressure on" : "a wish to strengthen ties with"} ${list(c.t.map((t) => t.name))}. ${r.narrative}`;
+    return r;
+  }
+  const STOP = new Set(["the", "and", "thing", "things", "something", "stuff", "that", "this", "what", "please", "now", "our", "for", "with", "some", "just", "want", "make", "let", "lets", "can", "you", "all"]);
+  const words = c.low.split(" ").filter((x) => x.length > 2 && !STOP.has(x));
+  if (words.length < 2 && !TOPICS.some((t) => t.re.test(c.low))) return base(c, "unknown", { verdict: "clarify", feasibility: 0, interpretation: "Too short to act on.",
+    narrative: "Give me a little more to go on – for example who it concerns, or what you want to achieve.",
+    choices: [{ label: "Briefing", command: "What is our situation?" }, { label: "Improve ties with a neighbor", command: `Improve relations with ${nm(c, (BORDERS[c.p.id] ?? ["USA"])[0])}` }] });
+  return initiative(c);
+}
+
+/** Fritt nationellt initiativ: effekter efter ämnesord, alltid genomförbart men med kostnad. */
+const TOPICS: { re: RegExp; label: string; effects: { stat: string; delta: number }[]; cost: number; later?: { stat: string; delta: number }[] }[] = [
+  { re: /space|rocket|satellite|moon|mars/, label: "national space program", cost: 0.25, effects: [{ stat: "approval", delta: 1 }], later: [{ stat: "tech", delta: 3 }] },
+  { re: /olympic|world cup|expo|festival|games|tournament|celebrat|parade|monument/, label: "prestige event", cost: 0.2, effects: [{ stat: "approval", delta: 3 }, { stat: "stability", delta: 1 }] },
+  { re: /police|crime|security|terror|gang/, label: "public security package", cost: 0.15, effects: [{ stat: "stability", delta: 3 }, { stat: "approval", delta: 1 }, { stat: "democracy", delta: -0.5 }] },
+  { re: /climate|emission|carbon|forest|environment|pollution/, label: "climate and environment plan", cost: 0.2, effects: [{ stat: "approval", delta: 1 }], later: [{ stat: "energySecurity", delta: 4 }] },
+  { re: /propaganda|censor|media control|state media|internet/, label: "information control measures", cost: 0.05, effects: [{ stat: "approval", delta: 2 }, { stat: "democracy", delta: -4 }, { stat: "stability", delta: 1 }] },
+  { re: /corruption|transparen|audit|anti-graft/, label: "anti-corruption campaign", cost: 0.05, effects: [{ stat: "corruption", delta: -3 }, { stat: "approval", delta: 2 }] },
+  { re: /pension|welfare|benefit|subsid|poverty|stimulus|cheque|check/, label: "social support package", cost: 0.4, effects: [{ stat: "approval", delta: 4 }, { stat: "inflation", delta: 0.2 }] },
+  { re: /army|navy|air force|soldier|drone|missile|fighter|warship|submarine|bunker|fortif/, label: "armed forces modernization", cost: 0.3, effects: [{ stat: "readiness", delta: 6 }], later: [{ stat: "defenseSpending", delta: 0.2 }] },
+  { re: /ban|prohibit|outlaw|restrict/, label: "new restrictions", cost: 0, effects: [{ stat: "approval", delta: -1 }, { stat: "stability", delta: 1 }, { stat: "democracy", delta: -1 }] },
+  { re: /tourism|tourist|culture|art|sport/, label: "culture and tourism push", cost: 0.1, effects: [{ stat: "approval", delta: 1 }], later: [{ stat: "potentialGrowth", delta: 0.05 }] },
+  { re: /farm|agricultur|food|fish/, label: "agriculture and food security plan", cost: 0.15, effects: [{ stat: "stability", delta: 1 }], later: [{ stat: "potentialGrowth", delta: 0.05 }] },
+  { re: /startup|business|deregulat|privati|market/, label: "pro-business reform", cost: 0.05, effects: [{ stat: "approval", delta: -1 }], later: [{ stat: "potentialGrowth", delta: 0.15 }] },
+];
+function initiative(c: Ctx): R {
+  const { p } = c;
+  const topic = TOPICS.find((t) => t.re.test(c.low)) ?? { label: "national initiative", cost: 0.1, effects: [{ stat: "approval", delta: 1 }], later: [{ stat: "potentialGrowth", delta: 0.03 }] };
+  const title = c.ctx.input.trim().replace(/[.!]+$/, "");
+  const actions: EngineAction[] = [
+    ...topic.effects.map((e) => ({ type: "stat" as const, country: p.id, stat: e.stat, delta: e.delta })),
+    ...(topic.cost ? [{ type: "stat" as const, country: p.id, stat: "budgetBalance", delta: -topic.cost }] : []),
+    { type: "news", headline: `${p.name} launches ${topic.label}`, body: `The government announced: "${title.slice(0, 140)}".`, countries: [p.id], category: "politics", importance: 1 },
+  ];
+  if (topic.later) actions.push({ type: "schedule", days: 365, title: `${cap(topic.label)} delivers results`, actions: topic.later.map((e) => ({ type: "stat", country: p.id, stat: e.stat, delta: e.delta })) });
+  return base(c, "initiative", { verdict: topic.later ? "scheduled" : "executed", feasibility: 85,
+    interpretation: `Launch a ${topic.label}: "${title.slice(0, 80)}".`,
+    narrative: `Understood – I have turned this into a ${topic.label}${topic.cost ? ` costing about ${topic.cost}% of GDP` : ""}. ${topic.later ? "Most of the effect will show within a year." : "The effect is immediate."} If you meant something else, rephrase and I will adjust.`,
+    actions });
+}
+
+// ---------- Krigföring ----------
+function myWar(c: Ctx) {
+  return c.w.wars.find((x) => sideOf(x, c.p.id) >= 0 && (!c.t.length || c.t.some((t) => sideOf(x, t.id) >= 0)));
+}
+
+function stance(c: Ctx): R {
+  const war = myWar(c);
+  const offensive = /\boffensive\b/.test(c.low);
+  if (!war) {
+    if (offensive && c.t.length) return war_(c);
+    return base(c, "stance", { verdict: "rejected", feasibility: 0, interpretation: offensive ? "Launch an offensive." : "Adopt a defensive posture.", narrative: "We are not at war. Forces remain in their peacetime posture." });
+  }
+  const side = sideOf(war, c.p.id) as 0 | 1;
+  const ratio = sidePower(c.w, war, side) / Math.max(1, sidePower(c.w, war, (1 - side) as 0 | 1));
+  const st = offensive ? "offensive" : "defensive";
+  return base(c, "stance", { verdict: "executed", feasibility: Math.round(Math.max(5, Math.min(95, 50 * ratio))),
+    interpretation: offensive ? `Launch an offensive in the ${war.name}.` : `Adopt a defensive posture in the ${war.name}.`,
+    narrative: offensive
+      ? `The general staff has issued orders for a general offensive. Our forces are ${ratio > 1.2 ? "stronger" : ratio < 0.8 ? "weaker" : "evenly matched"} (ratio ${ratio.toFixed(2)}). Expect faster gains – and faster exhaustion.`
+      : "Units are digging in along the front. Enemy advances will slow, but so will ours.",
+    risks: offensive ? ["Higher casualties and war weariness", ratio < 0.8 ? "We lack the strength for a sustained offensive" : "Overextension"] : ["Few territorial gains"],
+    actions: [{ type: "war_stance", country: c.p.id, stance: st }, ...(offensive ? [{ type: "stat" as const, country: c.p.id, stat: "approval", delta: c.p.stats.democracy > 60 ? -1 : 1 }] : [])] });
+}
+
+function mobilize(c: Ctx): R {
+  const { p } = c;
+  const war = c.w.wars.some((x) => sideOf(x, p.id) >= 0);
+  return base(c, "mobilize", { verdict: "executed", feasibility: 90, interpretation: "Order a general mobilization.",
+    narrative: `Reservists are being called up. Readiness rises sharply, but the economy loses workers${war ? " – the public largely accepts it while we are at war" : " and the move will alarm our neighbors"}.`,
+    risks: war ? ["Labor shortages"] : ["Neighbors may see this as a threat"],
+    actions: [
+      { type: "stat", country: p.id, stat: "readiness", delta: 15 },
+      { type: "stat", country: p.id, stat: "gdpGrowth", delta: -0.4 },
+      { type: "stat", country: p.id, stat: "budgetBalance", delta: -0.3 },
+      { type: "stat", country: p.id, stat: "approval", delta: war ? 0 : -4 },
+      ...(war ? [] : (BORDERS[p.id] ?? []).filter((n) => c.w.countries[n]?.alive).map((n) => ({ type: "relation" as const, from: n, to: p.id, delta: -3 }))),
+      { type: "news", headline: `${p.name} orders general mobilization`, body: `${p.name} has called up its military reserves.`, countries: [p.id], category: "military", importance: 2 },
+    ] satisfies EngineAction[] });
+}
+
+function armSupport(c: Ctx): R {
+  const miss = needTarget(c, "send weapons"); if (miss) return miss;
+  const { w, p } = c, t = c.t[0];
+  const war = w.wars.find((x) => sideOf(x, t.id) >= 0);
+  if (!war) return base(c, "arm", { verdict: "executed", feasibility: 90, interpretation: `Sell weapons to ${t.name}.`,
+    narrative: `${t.name} is not at war, so this becomes a defense-industrial deal: they get modern equipment, we get export revenue and goodwill.`,
+    actions: [{ type: "relation", from: t.id, to: p.id, delta: 4, lasting: 0.7 }, { type: "stat", country: t.id, stat: "readiness", delta: 4 }, { type: "stat", country: p.id, stat: "gdpGrowth", delta: 0.05 }] });
+  if (sideOf(war, p.id) >= 0) return base(c, "arm", { verdict: "rejected", feasibility: 0, interpretation: `Arm ${t.name}.`, narrative: "We are already a party to that war." });
+  const enemy = sideOf(war, t.id) === 0 ? war.defenders[0] : war.attackers[0];
+  return base(c, "arm", { verdict: "executed", feasibility: 85, interpretation: `Send weapons and military aid to ${t.name} in the ${war.name}.`,
+    narrative: `The first deliveries of air defense, artillery and ammunition are on their way. ${t.name}'s forces at the front will be noticeably stronger. ${nm(c, enemy)} will consider us hostile.`,
+    risks: [`${nm(c, enemy)} may retaliate with sanctions or sabotage`, "Our own stockpiles shrink"],
+    actions: [
+      { type: "war_support", country: p.id, supports: t.id, active: true },
+      { type: "relation", from: t.id, to: p.id, delta: 10, lasting: 0.7 },
+      { type: "relation", from: enemy, to: p.id, delta: -14, lasting: 0.6 },
+      { type: "stat", country: p.id, stat: "budgetBalance", delta: -0.25 },
+      { type: "stat", country: p.id, stat: "readiness", delta: -3 },
+      { type: "news", headline: `${p.name} sends weapons to ${t.name}`, body: `${p.name} announced a military aid package for ${t.name}.`, countries: [p.id, t.id, enemy], category: "military", importance: 2 },
+    ] satisfies EngineAction[] });
+}
+
+function independence(c: Ctx): R {
+  const { w, p } = c;
+  const m = SEPARATISTS.find((s) => c.low.includes(s.name.toLowerCase().slice(0, 5)));
+  if (!m) {
+    const own = SEPARATISTS.filter((s) => parentOf(w, s) === p.id && w.movements[s.id]?.status !== "independent");
+    return base(c, "independence", { verdict: "clarify", feasibility: 0, interpretation: "Act on an independence question.",
+      narrative: `Which region do you mean? Active movements: ${list(SEPARATISTS.filter((s) => w.movements[s.id]?.status !== "independent").map((s) => s.name))}.`,
+      choices: own.slice(0, 2).map((s) => ({ label: `Grant ${s.name} a referendum`, command: `Allow an independence referendum in ${s.name}` })) });
+  }
+  const st = w.movements[m.id];
+  const parent = parentOf(w, m);
+  if (!st || st.status === "independent" || !parent) return base(c, "independence", { verdict: "rejected", feasibility: 0, interpretation: `Support ${m.name}.`, narrative: `${m.name} is already independent.`, choices: [{ label: `Recognize ${m.name}`, command: `Recognize ${m.name}` }] });
+  if (parent === p.id) {
+    const grant = /\b(grant|give|accept|let|allow|recogni[sz]e)\b/.test(c.low) && !/referendum/.test(c.low);
+    return base(c, "independence", { verdict: "executed", feasibility: 95,
+      interpretation: grant ? `Grant ${m.name} independence.` : `Allow an independence referendum in ${m.name}.`,
+      narrative: grant ? `${m.name} will become a sovereign state. We lose the territory and its population, but gain goodwill.` : `A binding referendum will be held in four months. Current support for independence: about ${Math.round(st.support)}%.`,
+      actions: grant ? [{ type: "independence", movement: m.id }, { type: "credibility", country: p.id, delta: 4 }] : [{ type: "movement", movement: m.id, status: "referendum", days: 120 }] });
+  }
+  return base(c, "independence", { verdict: "executed", feasibility: 70, interpretation: `Support the independence movement in ${m.name}.`,
+    narrative: `We are now openly backing ${m.name}'s cause with funding and diplomatic support. ${nm(c, parent)} regards this as interference in its internal affairs.`,
+    risks: [`Relations with ${nm(c, parent)} will suffer`],
+    actions: [{ type: "movement", movement: m.id, backer: p.id, support: 6 }, { type: "relation", from: parent, to: p.id, delta: -12, lasting: 0.7 }] });
 }
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

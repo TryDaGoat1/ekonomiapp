@@ -135,15 +135,26 @@ function Talks() {
 }
 
 function Agenda() {
-  const w = useGame().world!;
+  const g = useGame();
+  const w = g.world!;
+  const open = w.dilemmas.filter((d) => d.status === "open");
   const items = [
     ...w.scheduled.filter((e) => e.status === "pending").map((e) => ({ date: e.due, text: e.title })),
     ...w.negotiations.filter((n) => n.status === "open" && n.nextMeeting && [n.proposer, ...n.parties].includes(w.playerId)).map((n) => ({ date: n.nextMeeting!, text: `Meeting: ${n.title}` })),
     ...Object.values(w.countries).filter((c) => c.alive && c.nextElection && (c.id === w.playerId || c.stats.gdp > 1000)).map((c) => ({ date: c.nextElection!, text: `Election in ${c.name}` })),
   ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 40);
-  if (!items.length) return <p className="p-3 text-sm text-ink-3">{t("agenda.empty")}</p>;
+  if (!items.length && !open.length) return <p className="p-3 text-sm text-ink-3">{t("agenda.empty")}</p>;
   return (
     <ul className="scroll-thin min-h-0 flex-1 divide-y divide-line overflow-y-auto" data-testid="agenda">
+      {open.map((d) => (
+        <li key={d.id} className="px-3 py-2 text-sm">
+          <button className="w-full text-left" onClick={() => g.showDilemma(d.id)}>
+            <span className="label !text-warn">{t("dilemma.label")}</span>
+            <span className="block text-ink">{d.title}</span>
+            <span className="tabular block text-xs text-ink-3">{t("dilemma.deadline")} {formatDate(d.expires)}</span>
+          </button>
+        </li>
+      ))}
       {items.map((x, i) => <li key={i} className="flex gap-3 px-3 py-2 text-sm"><span className="tabular w-24 shrink-0 text-xs text-ink-3">{formatDate(x.date)}</span><span className="text-ink-2">{x.text}</span></li>)}
     </ul>
   );

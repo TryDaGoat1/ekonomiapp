@@ -23,6 +23,18 @@ Avtal är riktiga poster (31 vid start: NATO, EU, CSTO, BRICS m.fl.). Förslag b
 intressemodell (relation, block, ekonomi, risker): ≥14 accepteras, 0–13 motbud, <0 avslag.
 Förhandlingar tar tid (möten), motbud kostar spelaren något.
 
+## Provinser och krig
+Världen består av ~3 150 provinser. Varje provins har en legal ägare och kan ockuperas. I krig erövrar sidorna
+provinser längs fronten (eller via landstigning inom räckhåll). Takten beror på styrkeförhållande (militär förmåga,
+beredskap, allierade, vapenstöd, omvärldens sympati), hållning och krigströtthet. Angrepp på kärnvapenmakters
+hemland går mycket långsamt. Huvudstadens fall skakar landet; kapitulation när stora delar är ockuperade.
+Vid fred behåller vinnaren ockuperade provinser; i vapenstillestånd blir fronten gräns. Tre års vapenvila följer.
+
+## Nya stater
+Självständighetsrörelser har stöd som påverkas av moderlandets stabilitet, krig och utländskt stöd. Demokratier
+tillåter ofta folkomröstningar; auktoritära stater slår ned rörelser, vilket kan ge ensidig självständighet och krig.
+Är spelaren moderland blir det ett beslut.
+
 ## Krig och kriser
 Krigsförklaring kräver bekräftelse. Allierade med försvarsplikt ansluter om lojaliteten
 räcker, annars tappar de trovärdighet. Demokratier sanktionerar angriparen.

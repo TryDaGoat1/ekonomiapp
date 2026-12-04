@@ -75,3 +75,49 @@ describe("mock-AI via spelmotorn", () => {
     expect(w.decisions.length).toBe(0);
   });
 });
+
+describe("tolerant tolkning", () => {
+  const verdictOf = async (w: ReturnType<typeof createWorld>, text: string) => {
+    const r = await runDecision(w, text);
+    const a = last(r);
+    return { verdict: a.meta?.verdict, interp: r.messages.find((m) => m.role === "system")?.text ?? "" };
+  };
+  test.each([
+    "Make our relationship with Canada better",
+    "Improv our relationship with Canada",
+    "Improve relations with Canda",
+    "förbättra relationerna med Kanada",
+    "We want to be friends with Canada",
+    "Canada please",
+  ])("'%s' förbättrar relationen till Kanada", async (text) => {
+    const w = createWorld("SWE", 1);
+    const before = getRelation(w, "CAN", "SWE");
+    const r = await verdictOf(w, text);
+    expect(r.verdict).not.toBe("clarify");
+    for (let i = 0; i < 20; i++) advanceDay(w);
+    expect(getRelation(w, "CAN", "SWE")).toBeGreaterThan(before);
+  });
+  test("fritt initiativ blir en åtgärd i stället för en fråga", async () => {
+    const w = createWorld("SWE", 1);
+    const r = await verdictOf(w, "Build a national space station");
+    expect(r.verdict === "scheduled" || r.verdict === "executed").toBe(true);
+  });
+  test("vanliga ord rättas inte till fel nyckelord", () => {
+    expect(findCountries(createWorld("SWE", 1), "Lower income taxes by 2%")).toEqual([]);
+  });
+});
+
+describe("krigsorder", () => {
+  test("vapenstöd, offensiv och självständighetsstöd", async () => {
+    const w = createWorld("SWE", 1);
+    await runDecision(w, "Send weapons to Ukraine");
+    const war = w.wars.find((x) => x.defenders.includes("UKR"))!;
+    expect(war.support?.SWE).toBe(1);
+    await runDecision(w, "/confirm Declare war on Belarus");
+    expect(isAtWar(w, "SWE", "BLR")).toBe(true);
+    await runDecision(w, "Launch an offensive");
+    expect(w.wars.find((x) => x.attackers.includes("SWE"))?.stance?.SWE).toBe("offensive");
+    await runDecision(w, "Support Catalan independence");
+    expect(w.movements.CAT.backers).toContain("SWE");
+  });
+});

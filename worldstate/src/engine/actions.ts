@@ -141,7 +141,8 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
       adjustMutual(w, a.attacker, a.defender, -60);
       adjustBaseline(w, a.attacker, a.defender, -40);
       adjustBaseline(w, a.defender, a.attacker, -45);
-      return { ok: true, effect: `War: ${name(w, a.attacker)} vs ${name(w, a.defender)}` };
+      const extra = warResponse(w, w.wars[w.wars.length - 1]);
+      return { ok: true, effect: [`War: ${name(w, a.attacker)} vs ${name(w, a.defender)}`, ...extra].join("; ") };
     }
     case "war_end": {
       const before = w.wars.length;
@@ -214,6 +215,45 @@ function merge(w: WorldState, absorberId: string, absorbedId: string, newName?: 
   removeFromMatrix(w, absorbedId);
   if (w.playerId === absorbedId) w.playerId = absorberId;
   return { ok: true, effect: `${B.name} merged into ${A.name}` };
+}
+
+/**
+ * Regler för hur omvärlden reagerar på en krigsförklaring:
+ * försvarsallierade avgör om de uppfyller sina skyldigheter, demokratier kan sanktionera angriparen.
+ */
+function warResponse(w: WorldState, war: WorldState["wars"][number]): string[] {
+  const att = war.attackers[0], def = war.defenders[0];
+  const out: string[] = [];
+  const allies = new Set<string>();
+  for (const t of w.treaties) {
+    if (!t.active || !t.obligations.includes("mutual_defense") || !t.members.includes(def)) continue;
+    for (const m of t.members) if (m !== def && m !== att && !(t.hub && m !== t.hub && def !== t.hub)) allies.add(m);
+  }
+  for (const ally of allies) {
+    if (!alive(w, ally) || war.attackers.includes(ally)) continue;
+    const loyalty = getRelation(w, ally, def) - getRelation(w, ally, att) + w.countries[ally].credibility / 5;
+    if (loyalty > 25) {
+      war.defenders.push(ally);
+      adjustMutual(w, ally, att, -40);
+      addNews(w, { headline: `${name(w, ally)} enters the war in defense of ${name(w, def)}`, body: `Citing its treaty obligations, ${name(w, ally)} declared that it is now at war with ${name(w, att)}.`, countries: [ally, def, att], category: "conflict", importance: 3 });
+      out.push(`${name(w, ally)} honored its defense obligation`);
+    } else {
+      w.countries[ally].credibility = Math.max(0, w.countries[ally].credibility - 12);
+      adjustRelation(w, def, ally, -15);
+      adjustBaseline(w, def, ally, -10);
+      addNews(w, { headline: `${name(w, ally)} refuses to honor defense commitment to ${name(w, def)}`, body: `${name(w, ally)} declined to join the war despite its treaty obligations, damaging its international credibility.`, countries: [ally, def], category: "treaty", importance: 2 });
+      out.push(`${name(w, ally)} refused its defense obligation`);
+    }
+  }
+  for (const id of w.relationIds) {
+    if (id === att || war.defenders.includes(id)) continue;
+    const c = w.countries[id];
+    const sympathy = (getRelation(w, id, def) - 50) / 8;
+    adjustRelation(w, id, att, -(3 + Math.max(0, sympathy)) * (c.stats.democracy > 60 ? 1.4 : 0.8));
+    if (c.stats.democracy > 60 && c.stats.gdp > 150 && getRelation(w, id, def) > 55 && getRelation(w, id, att) < 60 && !w.sanctions.includes(`${id}>${att}`))
+      w.sanctions.push(`${id}>${att}`);
+  }
+  return out;
 }
 
 export const round1 = (v: number) => Math.round(v * 10) / 10;

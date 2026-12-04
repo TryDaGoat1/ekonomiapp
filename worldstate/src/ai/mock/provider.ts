@@ -1,0 +1,554 @@
+/**
+ * Lokal mock-AI: regelbaserad tolkning av fritext till strukturerade beslut.
+ * Gratis, offline och deterministisk nog för utveckling och test. Den följer exakt samma
+ * kontrakt (DecisionResponse) som en riktig språkmodell kommer att göra.
+ */
+import type { EngineAction } from "@/engine/actions";
+import { feasibilityFor, evaluateProposal } from "@/engine/interest";
+import { getRelation, isAtWar, relationLevel, treatiesOf, hasSanction } from "@/engine/relations";
+import { BORDERS } from "@/engine/scenario";
+import { militaryStrength } from "@/engine/stats";
+import type { CountryState, WorldState } from "@/engine/types";
+import type { DecisionContext } from "../context";
+import type { AIProvider, AITools, DecisionResponse } from "../types";
+
+type R = DecisionResponse;
+interface Ctx { ctx: DecisionContext; w: Readonly<WorldState>; low: string; p: CountryState; t: CountryState[]; num: number | null }
+
+const base = (c: Ctx, intent: string, partial: Partial<R>): R => ({
+  intent, interpretation: "", targets: c.t.map((x) => x.id), feasibility: 50, verdict: "executed",
+  narrative: "", risks: [], advisors: [], actions: [], ...partial,
+});
+const nm = (c: Ctx, id: string) => c.w.countries[id]?.name ?? id;
+const has = (c: Ctx, re: RegExp) => re.test(c.low);
+const pct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 10) / 10}`;
+const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+function needTarget(c: Ctx, what: string): R | null {
+  if (c.t.length) return null;
+  return base(c, "clarify", { verdict: "clarify", feasibility: 0, interpretation: `You want to ${what}, but no country was identified.`,
+    narrative: `Which country do you mean? Name it explicitly, for example "${what} with Norway".` });
+}
+
+const INTENTS: { re: RegExp; fn: (c: Ctx) => R }[] = [
+  { re: /^(what|how|who|why|should|status|brief|advise|advice|recommend|summar)|\?\s*$/, fn: briefing },
+  { re: /\b(declare war|invade|invasion|attack|military (strike|operation)|go to war)\b/, fn: war },
+  { re: /\b(peace|ceasefire|cease-fire|armistice|end the war|mediate|resolve the (conflict|war))\b/, fn: peace },
+  { re: /\b(lift|remove|end|drop)\b.*\b(sanction|embargo)/, fn: (c) => sanctions(c, false) },
+  { re: /\b(sanction|embargo)/, fn: (c) => sanctions(c, true) },
+  { re: /\b(leave|exit|withdraw from|quit|pull out of)\b/, fn: leaveTreaty },
+  { re: /\b(join|apply (for|to)|membership|accede|accession)\b/, fn: joinTreaty },
+  { re: /\b(annex)/, fn: annex },
+  { re: /\b(union with|unite|unif|merge|federation|confederation|single state|new country|one country)\b/, fn: union },
+  { re: /\b(alliance|defen[cs]e pact|mutual defen[cs]e|military pact|security pact)\b/, fn: alliance },
+  { re: /\b(tariff|trade (deal|agreement|pact)|free trade|fta|customs union)\b/, fn: trade },
+  { re: /\b(currency|dollar|euro\b|yuan|dollari[sz]|euroi[sz])/, fn: currency },
+  { re: /\b(military|defen[cs]e|army|armed forces) (spending|budget)|(boost|increase|cut|reduce|raise) (the )?(military|defen[cs]e)\b/, fn: military },
+  { re: /\b(monarchy|republic|democra|dictator|authoritarian|constitution|parliamentary system|presidential system|referendum on)/, fn: government },
+  { re: /\b(tax|vat)\b|taxes/, fn: taxes },
+  { re: /\b(invest|build|fund|programme|program|construct|develop)\b/, fn: invest },
+  { re: /\b(migration|immigration|asylum|refugee|border control)/, fn: migration },
+  { re: /\b(recogni[sz]e)/, fn: recognize },
+  { re: /\b(condemn|denounce|critici[sz]e|expel|recall (our )?ambassador|break (off )?(diplomatic )?relations|cut ties)\b/, fn: worsen },
+  { re: /\b(improve|strengthen|deepen|repair|normali[sz]e|visit|praise|support|aid|help|cooperat|friendship|apolog|reach out|dialogue|talks with)\b/, fn: improve },
+];
+
+export const mockProvider: AIProvider = {
+  id: "mock", label: "Local simulation (offline)", kind: "local",
+  async decide(ctx: DecisionContext, tools: AITools) {
+    const w = tools.world;
+    const c: Ctx = {
+      ctx, w, low: ctx.input.toLowerCase().trim(), p: w.countries[ctx.player.id],
+      t: ctx.targets.map((x) => w.countries[x.id]), num: parseNum(ctx.input),
+    };
+    if (/\b(our neighbou?rs|neighbou?ring countries|all neighbou?rs)\b/.test(c.low) && !c.t.length)
+      c.t = (BORDERS[c.p.id] ?? []).filter((id) => w.countries[id]?.alive).map((id) => w.countries[id]);
+    for (const i of INTENTS) if (i.re.test(c.low)) return i.fn(c);
+    return fallback(c);
+  },
+};
+
+function parseNum(s: string): number | null {
+  const m = s.match(/(-?\d+(?:[.,]\d+)?)\s*(%|percent|pp|percentage)/i);
+  return m ? Number(m[1].replace(",", ".")) : null;
+}
+
+// ---------- Rådgivning ----------
+function briefing(c: Ctx): R {
+  const { w, p } = c;
+  if (c.t.length) {
+    const t = c.t[0];
+    const to = getRelation(w, p.id, t.id), from = getRelation(w, t.id, p.id);
+    const shared = treatiesOf(w, t.id).filter((x) => x.members.includes(p.id)).map((x) => x.short);
+    const ev = evaluateProposal(w, t.id, p.id, "trade", { noise: false });
+    return base(c, "briefing", {
+      verdict: "briefing", feasibility: 100, interpretation: `Briefing on ${t.name}.`,
+      narrative: `${t.name} views us as ${relationLevel(from).label.toLowerCase()} (${Math.round(from)}); our view of them is ${Math.round(to)}. ` +
+        `${shared.length ? `We share ${list(shared)}. ` : "We share no formal agreements. "}` +
+        `${t.name} is ${t.government.replace(/_/g, " ")} with a GDP of about $${Math.round(t.stats.gdp)} bn and stability ${Math.round(t.stats.stability)}/100.`,
+      advisors: [
+        { role: "Foreign Ministry", view: ev.score > 10 ? `${t.name} is receptive to closer economic ties.` : `Expect resistance from ${t.name}: ${ev.reasons[0]}.` },
+        { role: "Defense Staff", view: `Military strength index: ${t.name} ${militaryStrength(t.stats, t.nuclear)} vs our ${militaryStrength(p.stats, p.nuclear)}.` },
+      ],
+      choices: [
+        { label: `Propose trade agreement`, command: `Propose a free trade agreement with ${t.name}` },
+        { label: `State visit`, command: `Make a state visit to ${t.name} to improve relations` },
+        ...(to < 40 ? [{ label: `Condemn ${t.name}`, command: `Condemn ${t.name}` }] : [{ label: `Propose alliance`, command: `Propose a defense alliance with ${t.name}` }]),
+      ],
+    });
+  }
+  const ranked = w.relationIds.filter((id) => id !== p.id).map((id) => ({ id, v: getRelation(w, id, p.id) }));
+  ranked.sort((a, b) => a.v - b.v);
+  const threats = ranked.slice(0, 3).map((x) => `${nm(c, x.id)} (${Math.round(x.v)})`);
+  const friends = ranked.slice(-3).reverse().map((x) => `${nm(c, x.id)} (${Math.round(x.v)})`);
+  const s = p.stats;
+  const issues = [
+    s.inflation > 6 && `inflation is high at ${s.inflation.toFixed(1)}%`,
+    s.budgetBalance < -4 && `the budget deficit is ${(-s.budgetBalance).toFixed(1)}% of GDP`,
+    s.approval < 40 && `government approval is weak (${Math.round(s.approval)})`,
+    s.stability < 40 && `political stability is fragile (${Math.round(s.stability)})`,
+    s.unemployment > 9 && `unemployment stands at ${s.unemployment.toFixed(1)}%`,
+  ].filter(Boolean) as string[];
+  return base(c, "briefing", {
+    verdict: "briefing", feasibility: 100, interpretation: "Situation briefing.",
+    narrative: `Growth is ${s.gdpGrowth.toFixed(1)}%, inflation ${s.inflation.toFixed(1)}%, approval ${Math.round(s.approval)}. ` +
+      (issues.length ? `Main concerns: ${list(issues)}. ` : "No acute domestic crisis. ") +
+      `Closest partners: ${list(friends)}. Most hostile: ${list(threats)}.`,
+    advisors: [
+      { role: "Finance Ministry", view: s.budgetBalance < -3 ? "Fiscal room is limited. Large programs need tax increases or cuts." : "We have fiscal room for targeted investment." },
+      { role: "Domestic Politics", view: s.approval < 45 ? "Avoid unpopular reforms before the next election." : "Political capital is available for reform." },
+    ],
+    choices: [
+      { label: "Invest in research", command: "Invest in research and technology" },
+      { label: "Improve ties with a rival", command: `Seek dialogue with ${nm(c, ranked[0].id)}` },
+    ],
+  });
+}
+
+// ---------- Säkerhet ----------
+function war(c: Ctx): R {
+  const miss = needTarget(c, "go to war"); if (miss) return miss;
+  const { w, p } = c, t = c.t[0];
+  if (isAtWar(w, p.id, t.id)) return base(c, "war", { verdict: "rejected", feasibility: 0, interpretation: `We are already at war with ${t.name}.`, narrative: "Consider peace talks instead." });
+  const mp = militaryStrength(p.stats, p.nuclear), mt = militaryStrength(t.stats, t.nuclear);
+  const defenders = treatiesOf(w, t.id).filter((x) => x.obligations.includes("mutual_defense")).flatMap((x) => x.members).filter((m) => m !== t.id && m !== p.id);
+  const risks = [
+    `${t.name}'s military strength: ${mt} vs our ${mp}.`,
+    defenders.length ? `${list([...new Set(defenders)].slice(0, 5).map((d) => nm(c, d)))} ${defenders.length > 5 ? "and others " : ""}are bound to defend ${t.name}.` : `${t.name} has no mutual defense partners.`,
+    "Expect sanctions and severe diplomatic isolation from democracies.",
+    ...(t.nuclear ? [`${t.name} is a nuclear power.`] : []),
+  ];
+  const feas = Math.max(2, Math.min(80, 40 + (mp - mt) - defenders.length * 3));
+  if (!c.ctx.confirmed)
+    return base(c, "war", { verdict: "confirm", feasibility: feas, interpretation: `Declare war on ${t.name}.`, risks,
+      narrative: `This is the gravest decision a government can take. Your chiefs of staff and foreign ministry advise strongly against it.`,
+      advisors: [{ role: "Defense Staff", view: mp > mt + 15 ? "We can achieve initial military gains, but occupation would be costly." : "We do not have the military advantage required." }, { role: "Foreign Ministry", view: "This would destroy years of diplomacy and trigger sanctions." }],
+      choices: [{ label: `Confirm: declare war on ${t.name}`, command: `/confirm Declare war on ${t.name}` }, { label: "Cancel", command: `Seek dialogue with ${t.name}` }] });
+  return base(c, "war", { verdict: "executed", feasibility: feas, interpretation: `Declare war on ${t.name}.`, risks,
+    narrative: `We are now at war with ${t.name}. International reactions are coming in.`,
+    actions: [
+      { type: "war_declare", attacker: p.id, defender: t.id },
+      { type: "stat", country: p.id, stat: "stability", delta: -6 },
+      { type: "stat", country: p.id, stat: "approval", delta: p.stats.democracy > 60 ? -10 : 4 },
+      { type: "news", headline: `${p.name} declares war on ${t.name}`, body: `${p.name} has formally declared war on ${t.name}. Markets fell and the UN Security Council was called into emergency session.`, countries: [p.id, t.id], category: "conflict", importance: 3 },
+    ] satisfies EngineAction[],
+    reactions: [{ country: t.id, text: `"We will defend every inch of our territory."` }] });
+}
+
+function peace(c: Ctx): R {
+  const { w, p } = c;
+  const ownWar = w.wars.find((x) => [...x.attackers, ...x.defenders].includes(p.id) && (!c.t.length || c.t.some((t) => [...x.attackers, ...x.defenders].includes(t.id))));
+  if (ownWar) {
+    const enemy = ownWar.attackers.includes(p.id) ? ownWar.defenders[0] : ownWar.attackers[0];
+    return negotiate(c, "peace", [enemy], `Peace talks with ${nm(c, enemy)}`, `Open peace negotiations with ${nm(c, enemy)}.`);
+  }
+  const war = w.wars.find((x) => c.t.some((t) => [...x.attackers, ...x.defenders].includes(t.id))) ?? (c.t.length ? undefined : w.wars[0]);
+  if (!war) return base(c, "peace", { verdict: "clarify", feasibility: 0, interpretation: "Mediate a conflict.", narrative: c.t.length ? `There is no active war involving ${list(c.t.map((t) => t.name))}.` : "There are no active wars." });
+  const a = war.attackers[0], d = war.defenders[0];
+  const standing = (getRelation(w, a, p.id) + getRelation(w, d, p.id)) / 2;
+  const feas = Math.round(Math.max(3, Math.min(70, standing - 25 + p.credibility / 5)));
+  if (standing < 40) return base(c, "mediate", { verdict: "rejected", feasibility: feas, interpretation: `Mediate in the ${war.name}.`,
+    narrative: `Neither side sees ${p.name} as a neutral broker (average standing ${Math.round(standing)}). The offer was politely declined.`,
+    actions: [{ type: "relation", from: a, to: p.id, delta: 1 }, { type: "relation", from: d, to: p.id, delta: 1 }] });
+  return base(c, "mediate", { verdict: "negotiating", feasibility: feas, interpretation: `Mediate in the ${war.name}.`,
+    narrative: `${nm(c, a)} and ${nm(c, d)} accepted ${p.name}'s offer to host talks. Success depends on both governments' calculations.`,
+    negotiation: { kind: "peace", title: `${war.name} talks (mediated by ${p.name})`, parties: [d], proposer: a, terms: { mediator: p.id } },
+    actions: [{ type: "relation", from: a, to: p.id, delta: 3 }, { type: "relation", from: d, to: p.id, delta: 3 }, { type: "credibility", country: p.id, delta: 3 }] });
+}
+
+function military(c: Ctx): R {
+  const { w, p } = c;
+  const cut = has(c, /\b(cut|reduce|lower|decrease|slash)\b/);
+  const cur = p.stats.defenseSpending;
+  let delta = c.num !== null ? (has(c, /\bto\b/) ? c.num - cur : c.num) : 0.5;
+  if (cut && delta > 0) delta = -delta;
+  delta = Math.max(-cur + 0.3, Math.min(10, delta));
+  const rivals = w.relationIds.filter((id) => id !== p.id && getRelation(w, id, p.id) < 35 && (BORDERS[p.id] ?? []).includes(id));
+  return base(c, "military_budget", {
+    verdict: "scheduled", feasibility: delta > 2 ? 55 : 85,
+    interpretation: `${delta > 0 ? "Increase" : "Reduce"} defense spending by ${Math.abs(delta).toFixed(1)}% of GDP.`,
+    narrative: `The budget change takes effect immediately; readiness changes over the next year.`,
+    risks: delta > 0 ? ["Higher deficit", ...(rivals.length ? [`${list(rivals.map((r) => nm(c, r)))} may see this as a threat.`] : [])] : ["Allies may question our commitment."],
+    advisors: [{ role: "Finance Ministry", view: `Budget balance ${pct(-delta)} pp of GDP.` }, { role: "Defense Staff", view: delta > 0 ? "Welcome. Procurement takes time." : "This will erode readiness." }],
+    actions: [
+      { type: "stat", country: p.id, stat: "defenseSpending", delta },
+      { type: "stat", country: p.id, stat: "budgetBalance", delta: -delta },
+      ...rivals.map((r) => ({ type: "relation" as const, from: r, to: p.id, delta: delta > 0 ? -2 : 1 })),
+      ...treatiesOf(w, p.id).filter((t) => t.type === "defense").flatMap((t) => t.members).filter((m) => m !== p.id).slice(0, 30)
+        .map((m) => ({ type: "relation" as const, from: m, to: p.id, delta: delta > 0 ? 1 : -2 })),
+      { type: "schedule", days: 365, title: "Defense budget reaches the armed forces", actions: [{ type: "stat", country: p.id, stat: "readiness", delta: delta * 5 }] },
+    ],
+  });
+}
+
+// ---------- Diplomati ----------
+function negotiate(c: Ctx, kind: "alliance" | "trade" | "union" | "peace" | "join_treaty" | "custom", parties: string[], title: string, interp: string, terms: Record<string, string> = {}): R {
+  const { w, p } = c;
+  const feas = feasibilityFor(w as WorldState, parties, p.id, kind, terms.treatyId);
+  const evals = parties.map((id) => ({ id, ev: evaluateProposal(w as WorldState, id, p.id, kind, { treatyId: terms.treatyId, noise: false }) }));
+  evals.sort((a, b) => a.ev.score - b.ev.score);
+  const hardest = evals[0];
+  return base(c, kind, {
+    verdict: "negotiating", feasibility: feas, interpretation: interp,
+    narrative: `Our diplomats have delivered the proposal. ${parties.length > 1 ? `${parties.length} governments must respond` : `${nm(c, parties[0])} will respond`} after internal deliberations.`,
+    risks: hardest && hardest.ev.score < 14 ? [`${nm(c, hardest.id)}: ${hardest.ev.reasons.filter((r) => !r.startsWith("Good") && !r.startsWith("Neutral")).slice(0, 2).join("; ") || "lukewarm interest"}.`] : [],
+    advisors: [{ role: "Foreign Ministry", view: feas > 60 ? "Prospects are good." : feas > 30 ? "This will be a tough negotiation; expect counter-demands." : "Success is unlikely. Consider improving relations first." }],
+    negotiation: { kind, title, parties, terms },
+  });
+}
+
+function alliance(c: Ctx): R {
+  const miss = needTarget(c, "form an alliance"); if (miss) return miss;
+  const name = c.ctx.input.match(/(?:called|named)\s+(?:the\s+)?["“]?([A-Z][\w\s-]{2,40}?)["”]?(?:\.|,|$| with)/)?.[1]?.trim();
+  if (has(c, /\b(economic|trade)\b/)) return trade(c);
+  const names = [c.p.name, ...c.t.map((t) => t.name)];
+  return negotiate(c, "alliance", c.t.map((t) => t.id), name ?? `${list(names)} defense pact`, `Propose a mutual defense alliance with ${list(c.t.map((t) => t.name))}.`, name ? { name, short: name.split(/\s+/).map((x) => x[0]).join("").toUpperCase() } : {});
+}
+
+function trade(c: Ctx): R {
+  const miss = needTarget(c, "negotiate trade"); if (miss) return miss;
+  const { p } = c;
+  if (has(c, /\b(impose|raise|increase|introduce|slap)\b.*tariff/)) {
+    const t = c.t[0];
+    return base(c, "tariffs", { verdict: "executed", feasibility: 95, interpretation: `Impose tariffs on imports from ${t.name}.`,
+      narrative: `Tariffs take effect immediately. ${t.name} is considering retaliation.`,
+      risks: ["Higher consumer prices", "Retaliatory tariffs likely"],
+      advisors: [{ role: "Finance Ministry", view: "Small revenue gain, net economic loss." }, { role: "Domestic Politics", view: "Popular with affected domestic industries." }],
+      actions: [
+        { type: "relation", from: t.id, to: p.id, delta: -7, lasting: 0.6 }, { type: "relation", from: p.id, to: t.id, delta: -3 },
+        { type: "stat", country: p.id, stat: "inflation", delta: 0.2 }, { type: "stat", country: p.id, stat: "potentialGrowth", delta: -0.05 },
+        { type: "stat", country: t.id, stat: "potentialGrowth", delta: -0.05 },
+        { type: "news", headline: `${p.name} imposes tariffs on ${t.name}`, body: `${p.name} announced new tariffs on imports from ${t.name}, escalating trade tensions.`, countries: [p.id, t.id], category: "economy", importance: 2 },
+      ],
+      reactions: [{ country: t.id, text: `"We reserve the right to respond proportionately."` }] });
+  }
+  return negotiate(c, "trade", c.t.map((t) => t.id), `${list([p.name, ...c.t.map((t) => t.name)])} free trade agreement`, `Negotiate a free trade agreement with ${list(c.t.map((t) => t.name))}.`);
+}
+
+function union(c: Ctx): R {
+  const miss = needTarget(c, "form a union"); if (miss) return miss;
+  const t = c.t[0];
+  const newName = c.ctx.input.match(/(?:called|named)\s+(?:the\s+)?["“]?([A-Z][\w\s'-]{2,40}?)["”]?(?:\.|,|$)/)?.[1]?.trim();
+  if (!c.ctx.confirmed) {
+    const feas = feasibilityFor(c.w as WorldState, [t.id], c.p.id, "union");
+    return base(c, "union", { verdict: "confirm", feasibility: feas, interpretation: `Propose a full political union with ${t.name}${newName ? ` as "${newName}"` : ""}.`,
+      narrative: `A union would end ${t.name}'s existence as a separate state after a transition period. Very few governments accept this.`,
+      risks: ["Failure damages relations", "Domestic opposition to sharing sovereignty"],
+      advisors: [{ role: "Constitutional Advisor", view: "Requires treaty ratification and likely referendums in both countries." }],
+      choices: [{ label: "Submit the union proposal", command: `/confirm ${c.ctx.input}` }] });
+  }
+  return negotiate(c, "union", [t.id], `Union of ${c.p.name} and ${t.name}`, `Propose a political union with ${t.name}.`, newName ? { newName } : {});
+}
+
+function annex(c: Ctx): R {
+  const miss = needTarget(c, "annex territory"); if (miss) return miss;
+  const t = c.t[0];
+  return base(c, "annex", { verdict: "rejected", feasibility: 1, interpretation: `Annex ${t.name}.`,
+    narrative: `${t.name} is a sovereign state and will not consent to annexation. This could only be achieved by military force, which would violate international law. You can propose a voluntary union or, at extreme cost, declare war.`,
+    choices: [{ label: "Propose a voluntary union", command: `Propose a political union with ${t.name}` }] });
+}
+
+function joinTreaty(c: Ctx): R {
+  const { w, p } = c;
+  const tid = c.ctx.treaties[0]?.id;
+  const t = w.treaties.find((x) => x.id === tid);
+  if (!t) return base(c, "join", { verdict: "clarify", feasibility: 0, interpretation: "Join an organization.", narrative: `Which organization? Known: ${w.treaties.filter((x) => x.active && x.members.length > 3).map((x) => x.short).join(", ")}.` });
+  if (t.members.includes(p.id)) return base(c, "join", { verdict: "rejected", feasibility: 0, interpretation: `Join ${t.short}.`, narrative: `${p.name} is already a member of ${t.short}.` });
+  const parties = t.hub ? [t.hub] : t.members;
+  return negotiate(c, "join_treaty", parties, `${p.name} accession to ${t.short}`, `Apply for membership of ${t.name}. All ${parties.length} members must approve.`, { treatyId: t.id });
+}
+
+function leaveTreaty(c: Ctx): R {
+  const { w, p } = c;
+  const t = w.treaties.find((x) => c.ctx.treaties.some((y) => y.id === x.id) && x.members.includes(p.id));
+  if (!t) return base(c, "leave", { verdict: "clarify", feasibility: 0, interpretation: "Leave an organization.", narrative: `Name the organization. ${p.name} is a member of: ${treatiesOf(w, p.id).map((x) => x.short).join(", ") || "none"}.` });
+  const notice = t.id === "eu" ? 730 : t.id === "nato" ? 365 : 180;
+  const major = t.capTier >= 1 && t.members.length > 4;
+  if (major && !c.ctx.confirmed)
+    return base(c, "leave", { verdict: "confirm", feasibility: 95, interpretation: `Leave ${t.name}.`,
+      narrative: `Withdrawal takes effect after a ${Math.round(notice / 30)}-month notice period. Relations with remaining members will suffer.`,
+      risks: t.type === "integration" ? ["Loss of single-market access (lower growth)", "Business investment will fall during the transition"] : ["Loss of collective security guarantees"],
+      choices: [{ label: `Confirm withdrawal from ${t.short}`, command: `/confirm Leave ${t.short}` }] });
+  const others = t.members.filter((m) => m !== p.id);
+  return base(c, "leave", { verdict: "scheduled", feasibility: 95, interpretation: `Leave ${t.name}.`,
+    narrative: `Formal notice of withdrawal from ${t.short} has been submitted. It takes effect in ${notice} days.`,
+    actions: [
+      ...others.slice(0, 60).map((m) => ({ type: "relation" as const, from: m, to: p.id, delta: -5, lasting: 0.6 })),
+      { type: "stat", country: p.id, stat: "approval", delta: 2 },
+      { type: "news", headline: `${p.name} announces withdrawal from ${t.short}`, body: `${p.name} formally notified ${t.name} of its intention to leave.`, countries: [p.id], category: "treaty", importance: major ? 3 : 2 },
+      { type: "schedule", days: notice, title: `${p.name} leaves ${t.short}`, actions: [
+        { type: "treaty_leave", treatyId: t.id, country: p.id },
+        ...(t.type === "integration" || t.type === "economic" ? [{ type: "stat", country: p.id, stat: "potentialGrowth", delta: -0.4 }, { type: "stat", country: p.id, stat: "tradeOpenness", delta: -8 }] : []),
+        { type: "news", headline: `${p.name} formally leaves ${t.short}`, body: `The withdrawal of ${p.name} from ${t.name} is now complete.`, countries: [p.id], category: "treaty", importance: 2 },
+      ] },
+    ] });
+}
+
+function sanctions(c: Ctx, impose: boolean): R {
+  const miss = needTarget(c, impose ? "impose sanctions" : "lift sanctions"); if (miss) return miss;
+  const { w, p } = c, t = c.t[0];
+  const exists = hasSanction(w as WorldState, p.id, t.id);
+  if (impose === exists) return base(c, "sanctions", { verdict: "rejected", feasibility: 0, interpretation: `${impose ? "Impose" : "Lift"} sanctions on ${t.name}.`, narrative: impose ? `We already sanction ${t.name}.` : `We have no sanctions on ${t.name}.` });
+  const allies = w.relationIds.filter((id) => getRelation(w, id, t.id) < 30 && getRelation(w, id, p.id) > 55).slice(0, 4);
+  return base(c, "sanctions", { verdict: "executed", feasibility: 95,
+    interpretation: `${impose ? "Impose" : "Lift"} economic sanctions on ${t.name}.`,
+    narrative: impose ? `Sanctions are in force. Their economic bite depends on our share of ${t.name}'s trade.` : `Sanctions on ${t.name} have been lifted.`,
+    risks: impose ? [`Lost exports to ${t.name}`, "Counter-sanctions possible"] : (allies.length ? [`${list(allies.map((a) => nm(c, a)))} will object.`] : []),
+    actions: [
+      { type: "sanction", from: p.id, to: t.id, active: impose },
+      { type: "relation", from: t.id, to: p.id, delta: impose ? -12 : 8, lasting: 0.7 },
+      { type: "relation", from: p.id, to: t.id, delta: impose ? -4 : 3 },
+      ...allies.map((a) => ({ type: "relation" as const, from: a, to: p.id, delta: impose ? 2 : -3 })),
+      { type: "news", headline: `${p.name} ${impose ? "imposes" : "lifts"} sanctions on ${t.name}`, body: `${p.name} has ${impose ? "imposed" : "lifted"} economic sanctions on ${t.name}.`, countries: [p.id, t.id], category: "economy", importance: 2 },
+    ],
+    reactions: [{ country: t.id, text: impose ? `"An unfriendly act that will not go unanswered."` : `"A welcome step."` }] });
+}
+
+function recognize(c: Ctx): R {
+  const miss = needTarget(c, "recognize a state"); if (miss) return miss;
+  const { p } = c, t = c.t[0];
+  const opponents: Record<string, string> = { TWN: "CHN", UNK: "SRB", PSE: "ISR" };
+  const opp = opponents[t.id];
+  return base(c, "recognize", { verdict: "executed", feasibility: 90, interpretation: `Formally recognize ${t.name}.`,
+    narrative: `${p.name} has extended formal diplomatic recognition to ${t.name}.`,
+    risks: opp ? [`${nm(c, opp)} will react strongly.`] : [],
+    actions: [
+      { type: "relation", from: t.id, to: p.id, delta: 12, lasting: 0.8 },
+      ...(opp ? [{ type: "relation" as const, from: opp, to: p.id, delta: -15, lasting: 0.7 }] : []),
+      { type: "news", headline: `${p.name} recognizes ${t.name}`, body: `${p.name} established formal diplomatic relations with ${t.name}.`, countries: [p.id, t.id, ...(opp ? [opp] : [])], category: "diplomacy", importance: opp ? 2 : 1 },
+    ],
+    reactions: opp ? [{ country: opp, text: `"A gross interference in our internal affairs."` }] : [] });
+}
+
+function improve(c: Ctx): R {
+  const miss = needTarget(c, "improve relations"); if (miss) return miss;
+  const { p } = c;
+  const aid = has(c, /\b(aid|assistance|help|donat)/);
+  const visit = has(c, /\bvisit\b/);
+  const apology = has(c, /\bapolog/);
+  const delta = aid ? 7 : visit ? 5 : apology ? 6 : 3;
+  const actions: EngineAction[] = [];
+  for (const t of c.t) {
+    const hostility = getRelation(c.w, t.id, p.id) < 25;
+    const d = hostility ? Math.ceil(delta / 2) : delta;
+    if (visit) {
+      actions.push({ type: "relation", from: t.id, to: p.id, delta: 1 },
+        { type: "schedule", days: 14, title: `State visit to ${t.name}`, actions: [{ type: "relation", from: t.id, to: p.id, delta: d, mutual: true, lasting: 0.6 },
+          { type: "news", headline: `${p.name}'s leader on state visit to ${t.name}`, body: `The visit focused on trade, security and cultural ties.`, countries: [p.id, t.id], category: "diplomacy", importance: 1 }] });
+    } else actions.push({ type: "relation", from: t.id, to: p.id, delta: d, lasting: 0.6 }, { type: "relation", from: p.id, to: t.id, delta: 2 });
+  }
+  if (aid) actions.push({ type: "stat", country: p.id, stat: "budgetBalance", delta: -0.05 * c.t.length });
+  if (apology) actions.push({ type: "stat", country: p.id, stat: "approval", delta: -2 });
+  return base(c, "improve_relations", { verdict: visit ? "scheduled" : "executed", feasibility: 90,
+    interpretation: `${aid ? "Provide assistance to" : visit ? "Make a state visit to" : apology ? "Issue an apology to" : "Reach out diplomatically to"} ${list(c.t.map((t) => t.name))}.`,
+    narrative: visit ? "The visit is being prepared and will take place in two weeks." : "The gesture has been noted.",
+    risks: c.t.filter((t) => getRelation(c.w, t.id, p.id) < 25).map((t) => `${t.name} remains deeply distrustful; gains will be limited.`),
+    actions });
+}
+
+function worsen(c: Ctx): R {
+  const miss = needTarget(c, "condemn a country"); if (miss) return miss;
+  const { p } = c;
+  const severe = has(c, /\bbreak|cut ties/), expel = has(c, /expel/), recall = has(c, /recall/);
+  const d = severe ? -20 : expel ? -9 : recall ? -7 : -4;
+  return base(c, "worsen_relations", { verdict: "executed", feasibility: 100,
+    interpretation: `${severe ? "Break diplomatic relations with" : expel ? "Expel diplomats of" : recall ? "Recall our ambassador from" : "Publicly condemn"} ${list(c.t.map((t) => t.name))}.`,
+    narrative: "Our statement has been delivered.",
+    actions: c.t.flatMap((t): EngineAction[] => [
+      { type: "relation", from: t.id, to: p.id, delta: d, lasting: 0.5 }, { type: "relation", from: p.id, to: t.id, delta: d / 2 },
+      { type: "news", headline: `${p.name} ${severe ? "breaks off relations with" : expel ? "expels diplomats from" : recall ? "recalls ambassador from" : "condemns"} ${t.name}`, body: `Diplomatic tensions rose after ${p.name}'s move against ${t.name}.`, countries: [p.id, t.id], category: "diplomacy", importance: severe ? 2 : 1 },
+    ]),
+    reactions: c.t.slice(0, 2).map((t) => ({ country: t.id, text: `"${p.name}'s accusations are baseless."` })) });
+}
+
+// ---------- Inrikespolitik ----------
+function taxes(c: Ctx): R {
+  const { p } = c;
+  const lower = has(c, /\b(lower|cut|reduce|decrease|abolish)\b/);
+  const n = Math.min(10, Math.abs(c.num ?? 2)) * (lower ? -1 : 1);
+  const kind = has(c, /\bvat\b/) ? "VAT" : has(c, /corporate/) ? "corporate tax" : has(c, /carbon/) ? "carbon tax" : has(c, /income/) ? "income tax" : "taxes";
+  return base(c, "taxes", { verdict: "scheduled", feasibility: p.stats.approval > 35 ? 80 : 55,
+    interpretation: `${lower ? "Lower" : "Raise"} ${kind} by about ${Math.abs(n)} percentage points.`,
+    narrative: `The bill goes to the legislature. If passed, it takes effect in about four months.`,
+    risks: lower ? ["Larger budget deficit", "Higher debt"] : ["Weaker growth", "Lower approval"],
+    advisors: [{ role: "Finance Ministry", view: `Budget balance ${pct(n * 0.4)} pp of GDP once in force.` }, { role: "Domestic Politics", view: lower ? "Popular with voters." : "Expect a public backlash." }],
+    actions: [
+      { type: "stat", country: p.id, stat: "approval", delta: -n * 1.2 },
+      { type: "schedule", days: 120, title: `${kind} reform takes effect`, actions: [
+        { type: "stat", country: p.id, stat: "taxRevenue", delta: n * 0.4 }, { type: "stat", country: p.id, stat: "budgetBalance", delta: n * 0.4 },
+        { type: "stat", country: p.id, stat: "potentialGrowth", delta: -n * 0.04 },
+        ...(kind === "carbon tax" && !lower ? [{ type: "stat", country: p.id, stat: "energySecurity", delta: 3 }] : []),
+      ] },
+    ] });
+}
+
+const SECTORS: { re: RegExp; label: string; years: number; cost: number; done: { stat: string; delta: number }[]; now?: { stat: string; delta: number }[] }[] = [
+  { re: /nuclear/, label: "nuclear power program", years: 8, cost: 0.4, done: [{ stat: "energySecurity", delta: 20 }, { stat: "tech", delta: 2 }, { stat: "potentialGrowth", delta: 0.1 }] },
+  { re: /renewable|solar|wind|green|clean energy/, label: "renewable energy expansion", years: 4, cost: 0.4, done: [{ stat: "energySecurity", delta: 12 }, { stat: "potentialGrowth", delta: 0.05 }] },
+  { re: /infrastructure|rail|road|port|bridge|highway|transport/, label: "national infrastructure program", years: 5, cost: 0.8, done: [{ stat: "potentialGrowth", delta: 0.3 }], now: [{ stat: "unemployment", delta: -0.3 }] },
+  { re: /research|technolog|science|\bai\b|artificial intelligence|semiconductor|space|innovation/, label: "research and technology initiative", years: 4, cost: 0.4, done: [{ stat: "tech", delta: 6 }, { stat: "potentialGrowth", delta: 0.15 }] },
+  { re: /education|school|universit/, label: "education reform", years: 6, cost: 0.5, done: [{ stat: "potentialGrowth", delta: 0.25 }, { stat: "tech", delta: 2 }], now: [{ stat: "approval", delta: 2 }] },
+  { re: /health|hospital|medical/, label: "healthcare investment", years: 3, cost: 0.5, done: [{ stat: "approval", delta: 4 }, { stat: "stability", delta: 2 }] },
+  { re: /housing|homes/, label: "housing program", years: 3, cost: 0.4, done: [{ stat: "approval", delta: 3 }], now: [{ stat: "unemployment", delta: -0.2 }] },
+];
+
+function invest(c: Ctx): R {
+  const { p } = c;
+  if (has(c, /military|defen[cs]e|army|navy|air force/)) return military(c);
+  if (has(c, /nuclear weapon|atomic bomb|nuclear arsenal/)) return nuclearWeapons(c);
+  const s = SECTORS.find((x) => x.re.test(c.low));
+  if (!s) return fallback(c);
+  const scale = has(c, /\b(massive|major|huge|large-scale|ambitious)\b/) ? 1.6 : 1;
+  const cost = s.cost * scale;
+  const tight = p.stats.budgetBalance < -5 || p.stats.debt > 120;
+  return base(c, "invest", { verdict: "scheduled", feasibility: tight ? 50 : 85,
+    interpretation: `Launch a ${scale > 1 ? "major " : ""}${s.label} (about ${cost.toFixed(1)}% of GDP per year for ${s.years} years).`,
+    narrative: `The program starts now. Results are expected around ${new Date(Date.parse(c.ctx.date) + s.years * 3.156e10).getUTCFullYear()}.`,
+    risks: [...(tight ? ["Public finances are already strained; markets may react"] : []), "Cost overruns are common in large programs"],
+    advisors: [{ role: "Finance Ministry", view: `Budget balance −${cost.toFixed(1)} pp of GDP during construction.` }],
+    actions: [
+      { type: "stat", country: p.id, stat: "budgetBalance", delta: -cost },
+      ...(s.now ?? []).map((x) => ({ type: "stat" as const, country: p.id, stat: x.stat, delta: x.delta * scale })),
+      { type: "news", headline: `${p.name} launches ${s.label}`, body: `The government of ${p.name} unveiled a ${s.years}-year ${s.label}.`, countries: [p.id], category: "player", importance: 1 },
+      { type: "schedule", days: Math.round(s.years * 365), title: `${cap(s.label)} completed`, condition: { kind: "country_alive", ref: p.id }, actions: [
+        { type: "stat", country: p.id, stat: "budgetBalance", delta: cost },
+        ...s.done.map((x) => ({ type: "stat", country: p.id, stat: x.stat, delta: x.delta * scale })),
+        { type: "news", headline: `${p.name} completes ${s.label}`, body: `After ${s.years} years, the ${s.label} is complete.`, countries: [p.id], category: "player", importance: 1 },
+      ] },
+    ] });
+}
+
+function nuclearWeapons(c: Ctx): R {
+  const { w, p } = c;
+  if (p.nuclear) return base(c, "nuclear", { verdict: "rejected", feasibility: 0, interpretation: "Build nuclear weapons.", narrative: `${p.name} already has nuclear weapons.` });
+  const powers = w.relationIds.filter((id) => w.countries[id].stats.gdp > 1500 && id !== p.id);
+  return base(c, "nuclear", { verdict: "scheduled", feasibility: Math.round(Math.min(60, p.stats.tech * 0.6)),
+    interpretation: "Start a nuclear weapons program.",
+    narrative: "A covert program has been authorized. It will take years and is unlikely to stay secret.",
+    risks: ["Violation of the Non-Proliferation Treaty", "Severe sanctions and possible military strikes"],
+    actions: [
+      { type: "stat", country: p.id, stat: "budgetBalance", delta: -0.5 },
+      ...powers.map((id) => ({ type: "relation" as const, from: id, to: p.id, delta: -8, lasting: 0.7 })),
+      { type: "schedule", days: 2190, title: `${p.name} tests a nuclear device`, actions: [
+        { type: "news", headline: `${p.name} conducts nuclear test`, body: `Seismic monitors confirmed a nuclear test by ${p.name}.`, countries: [p.id], category: "military", importance: 3 },
+        ...powers.map((id) => ({ type: "relation", from: id, to: p.id, delta: -15 })),
+        { type: "stat", country: p.id, stat: "budgetBalance", delta: 0.5 },
+      ] },
+    ] });
+}
+
+function currency(c: Ctx): R {
+  const { w, p } = c;
+  const cur = has(c, /dollar|usd/) ? { code: "USD", name: "United States dollar", anchor: "USA" }
+    : has(c, /euro/) ? { code: "EUR", name: "Euro", anchor: "DEU" }
+    : has(c, /yuan|renminbi/) ? { code: "CNY", name: "Chinese yuan", anchor: "CHN" }
+    : has(c, /own currency|new (national )?currency/) ? { code: p.id.slice(0, 2) + "D", name: `${p.name} dollar`, anchor: "" } : null;
+  if (!cur) return base(c, "currency", { verdict: "clarify", feasibility: 0, interpretation: "Change the national currency.", narrative: "Which currency? For example the US dollar, the euro or a new national currency." });
+  if (p.currency?.code === cur.code) return base(c, "currency", { verdict: "rejected", feasibility: 0, interpretation: `Adopt the ${cur.name}.`, narrative: `${p.name} already uses the ${cur.name}.` });
+  const big = p.stats.gdp > 1000;
+  const euMember = w.treaties.find((t) => t.id === "eu")?.members.includes(p.id);
+  const feas = big ? 15 : p.stats.gdp > 100 ? 55 : 80;
+  const actions: EngineAction[] = [
+    { type: "stat", country: p.id, stat: "stability", delta: -3 },
+    { type: "schedule", days: 180, title: `${p.name} switches to the ${cur.name}`, actions: [
+      { type: "currency", country: p.id, code: cur.code, name: cur.name },
+      { type: "stat", country: p.id, stat: "inflation", delta: cur.anchor ? Math.min(0, 3 - p.stats.inflation) * 0.7 : 2 },
+      { type: "stat", country: p.id, stat: "potentialGrowth", delta: cur.anchor ? -0.1 : -0.2 },
+      { type: "news", headline: `${p.name} completes switch to the ${cur.name}`, body: `${p.name}'s banks and businesses now operate in the ${cur.name}.`, countries: [p.id], category: "economy", importance: big ? 3 : 2 },
+    ] },
+  ];
+  if (cur.anchor === "USA") actions.push({ type: "relation", from: "USA", to: p.id, delta: 3 });
+  if (cur.code === "EUR" && !euMember) for (const m of (w.treaties.find((t) => t.id === "eu")?.members ?? []).slice(0, 27)) actions.push({ type: "relation", from: m, to: p.id, delta: -1 });
+  return base(c, "currency", { verdict: "scheduled", feasibility: feas, interpretation: `Replace the ${p.currency?.name ?? "current currency"} with the ${cur.name}.`,
+    narrative: `The central bank will manage a six-month conversion. ${cur.anchor ? "We give up independent monetary policy." : "A new currency must earn market trust."}`,
+    risks: [...(big ? ["An economy of this size switching currency would shake global markets"] : []), cur.anchor ? "No independent interest-rate policy in a crisis" : "Risk of devaluation and inflation", ...(cur.code === "EUR" && !euMember ? ["Unilateral euro adoption is opposed by the ECB and EU"] : [])],
+    advisors: [{ role: "Central Bank", view: cur.anchor ? "Inflation will converge toward the anchor economy." : "We would need large reserves to defend the new currency." }],
+    actions });
+}
+
+function government(c: Ctx): R {
+  const { p } = c;
+  const d = p.stats.democracy;
+  let target: EngineAction & { type: "government" } | null = null;
+  let label = "";
+  const extra: EngineAction[] = [];
+  if (has(c, /dictator|authoritarian|suspend (the )?(constitution|elections)|one-party/)) {
+    target = { type: "government", country: p.id, government: "one_party_state" }; label = "authoritarian rule";
+    extra.push({ type: "stat", country: p.id, stat: "democracy", delta: -35 }, { type: "alignment", country: p.id, delta: -0.25 });
+  } else if (has(c, /monarchy/)) {
+    target = { type: "government", country: p.id, government: has(c, /absolute/) ? "absolute_monarchy" : "constitutional_monarchy" }; label = "a monarchy";
+  } else if (has(c, /presidential/)) { target = { type: "government", country: p.id, government: "presidential_republic" }; label = "a presidential republic"; }
+  else if (has(c, /republic|parliamentary|abolish the monarchy/)) { target = { type: "government", country: p.id, government: "parliamentary_republic" }; label = "a parliamentary republic"; }
+  else if (has(c, /democra|free elections/)) {
+    if (d >= 70) return base(c, "government", { verdict: "rejected", feasibility: 0, interpretation: "Democratize.", narrative: `${p.name} is already a democracy (${Math.round(d)}/100).` });
+    target = { type: "government", country: p.id, government: "parliamentary_republic" }; label = "a multi-party democracy";
+    extra.push({ type: "stat", country: p.id, stat: "democracy", delta: 25 }, { type: "alignment", country: p.id, delta: 0.15 });
+  }
+  if (!target) return fallback(c);
+  if (target.government === p.government) return base(c, "government", { verdict: "rejected", feasibility: 0, interpretation: `Become ${label}.`, narrative: "That is already our system of government." });
+  const support = p.stats.approval * 0.6 + (label.includes("authoritarian") ? (100 - d) * 0.4 : d * 0.2) + (label.includes("monarchy") && d > 60 ? -25 : 0);
+  const passes = support > 40;
+  const feas = Math.round(Math.max(5, Math.min(85, support)));
+  return base(c, "government", { verdict: "scheduled", feasibility: feas, interpretation: `Change the system of government to ${label}.`,
+    narrative: d >= 50 ? "A constitutional amendment and referendum will be held in about nine months." : "The transition will be decreed and implemented over nine months.",
+    risks: ["Constitutional crisis and protests", ...(label.includes("authoritarian") ? ["Democracies will impose sanctions"] : [])],
+    actions: [
+      { type: "stat", country: p.id, stat: "stability", delta: -5 },
+      { type: "news", headline: `${p.name} announces constitutional overhaul`, body: `The government of ${p.name} proposed changing the country to ${label}.`, countries: [p.id], category: "politics", importance: 2 },
+      { type: "schedule", days: 270, title: `Constitutional change in ${p.name}`, actions: passes ? [
+        target, ...extra,
+        { type: "news", headline: `${p.name} becomes ${label}`, body: `The constitutional change was approved and has entered into force.`, countries: [p.id], category: "politics", importance: 2 },
+      ] : [
+        { type: "stat", country: p.id, stat: "approval", delta: -6 },
+        { type: "news", headline: `${p.name} constitutional change fails`, body: `The proposal to make ${p.name} ${label} was defeated.`, countries: [p.id], category: "politics", importance: 2 },
+      ] },
+    ] });
+}
+
+function migration(c: Ctx): R {
+  const { p } = c;
+  const tighten = has(c, /\b(tight|restrict|reduce|limit|stop|close|stricter|tougher|cut)/);
+  const nb = (BORDERS[p.id] ?? []).filter((id) => c.w.countries[id]?.alive);
+  return base(c, "migration", { verdict: "scheduled", feasibility: 85,
+    interpretation: `${tighten ? "Tighten" : "Liberalize"} migration and asylum policy.`,
+    narrative: "New rules take effect in about three months.",
+    risks: tighten ? ["Labour shortages", "Criticism from human-rights organizations"] : ["Domestic backlash", "Integration costs"],
+    actions: [
+      { type: "stat", country: p.id, stat: "approval", delta: tighten ? 3 : -3 },
+      ...nb.map((n) => ({ type: "relation" as const, from: n, to: p.id, delta: tighten ? -1 : 1 })),
+      { type: "schedule", days: 90, title: "Migration reform in force", actions: [{ type: "stat", country: p.id, stat: "potentialGrowth", delta: tighten ? -0.08 : 0.08 }] },
+    ] });
+}
+
+function fallback(c: Ctx): R {
+  return base(c, "unknown", { verdict: "clarify", feasibility: 0,
+    interpretation: "I could not map this to a concrete policy.",
+    narrative: "The local simulation understands decisions about diplomacy, alliances, trade, sanctions, organizations, unions, taxes, investments, currency, defense, migration, government and war. Try being more specific.",
+    choices: [
+      { label: "Briefing", command: "What is our situation?" },
+      { label: "Invest in infrastructure", command: "Invest in national infrastructure" },
+      { label: "Lower taxes 2%", command: "Lower income tax by 2%" },
+    ] });
+}
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

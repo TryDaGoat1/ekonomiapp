@@ -9,7 +9,7 @@ import type { Map as MLMap, ExpressionSpecification, GeoJSONSource } from "mapli
 import { COUNTRY_LABELS } from "@/engine/scenario";
 import { getRelation, relationLevel } from "@/engine/relations";
 import type { WorldState } from "@/engine/types";
-import { BASE_PATH, loadGeo } from "./geo";
+import { loadGeo, loadGlyphs } from "./geo";
 import { computeColors, MAP, type MapMode } from "./modes";
 
 export interface MapViewProps {
@@ -61,10 +61,15 @@ export default function MapView(p: MapViewProps) {
     let cancelled = false;
     let raf = 0;
     (async () => {
-      const [ml, geo] = await Promise.all([import("maplibre-gl"), loadGeo()]);
+      const [ml, geo, glyphs] = await Promise.all([import("maplibre-gl"), loadGeo(), loadGlyphs()]);
       if (cancelled || !el.current) return;
       // MapLibre v6 (ESM): bundlern emitterar workern som egen fil.
       ml.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
+      ml.addProtocol("wsglyph", async (req) => {
+        const range = req.url.split("/").pop() ?? "";
+        const bytes = glyphs[range] ?? new Uint8Array(0);
+        return { data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
+      });
       const map = new ml.Map({
         container: el.current,
         attributionControl: false,
@@ -78,7 +83,7 @@ export default function MapView(p: MapViewProps) {
         style: {
           version: 8,
           projection: { type: "globe" },
-          glyphs: `${window.location.origin}${BASE_PATH}/glyphs/{fontstack}/{range}.pbf`,
+          glyphs: "wsglyph://{fontstack}/{range}",
           sky: { "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.6, 4, 0] },
           sources: {
             territories: { type: "geojson", data: geo.territories, promoteId: "id" },

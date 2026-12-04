@@ -68,7 +68,7 @@ export const useGame = create<GameStore>((set, get) => ({
     try { w.settings.autoPauseImportance = JSON.parse(localStorage.getItem("worldstate:settings") ?? "{}").autoPause ?? 3; } catch { /* standard */ }
     const c = w.countries[countryId];
     w.chat.push({ id: newId(w, "m"), date: w.date, role: "advisor", text:
-      `Welcome, ${c.government.includes("monarchy") ? "Your Majesty's government" : "Prime Minister"}. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
+      `Welcome to the cabinet room. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
       `stability ${Math.round(c.stats.stability)}/100 and approval ${Math.round(c.stats.approval)}. Time is paused. Ask for a briefing or give your first order.`,
       meta: { speaker: "Chief of Staff", choices: [{ label: "Situation briefing", command: "What is our situation?" }] } });
     set({ world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });

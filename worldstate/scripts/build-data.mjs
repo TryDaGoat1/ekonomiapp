@@ -95,6 +95,9 @@ fs.mkdirSync(path.join(root, "src/data/generated"), { recursive: true });
 fs.writeFileSync(path.join(root, "src/data/generated/countries.json"), JSON.stringify(countries));
 fs.writeFileSync(path.join(root, "src/data/generated/territories.json"), JSON.stringify(territories));
 
+// Teckendata för kartetiketter: public/data/glyphs.json byggs från openmaptiles/fonts
+// (Open Sans Semibold, Apache 2.0) – se data-src/README för hämtning.
+
 // Flaggor (lipis/flag-icons, MIT) – bara de som behövs.
 fs.mkdirSync(path.join(root, "public/flags"), { recursive: true });
 for (const c of countries) {

@@ -10,7 +10,7 @@ import { Badge, Button, Icon, Meter, PanelHeader, Tabs, cx } from "@/ui/primitiv
 type Tab = "chat" | "talks" | "agenda";
 const SUGGESTIONS = [
   "What is our situation?",
-  "Propose a free trade agreement with Japan",
+  "Make a state visit to Japan",
   "Invest in renewable energy",
   "Impose sanctions on Russia",
   "Propose a defense alliance with Norway and Finland",

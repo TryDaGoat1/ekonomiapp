@@ -1,7 +1,7 @@
 "use client";
 /** Grundkomponenter för gränssnittet. Enda stället med återanvända stilbeslut. */
 import type { ReactNode } from "react";
-import { BASE_PATH } from "@/map/geo";
+import { asset } from "@/map/geo";
 
 export function cx(...c: (string | false | null | undefined)[]) { return c.filter(Boolean).join(" "); }
 
@@ -31,7 +31,7 @@ export function Flag({ code, name, size = 20 }: { code: string | null; name: str
     </span>
   );
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={`${BASE_PATH}/flags/${code}.svg`} alt="" width={size} height={h} className="shrink-0 rounded-[2px] object-cover ring-1 ring-white/10" style={{ width: size, height: h }} />;
+  return <img src={asset(`flags/${code}.svg`)} alt="" width={size} height={h} className="shrink-0 rounded-[2px] object-cover ring-1 ring-white/10" style={{ width: size, height: h }} />;
 }
 
 export function Button({ children, onClick, variant = "default", className, disabled, type = "button", title }: {

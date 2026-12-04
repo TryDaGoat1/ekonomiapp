@@ -24,6 +24,7 @@ export interface MapViewProps {
   interactive?: boolean;
   autoRotate?: boolean;
   flyTo?: string | null;
+  flyKey?: number;
   onLegend?: (legend: ReturnType<typeof computeColors>["legend"]) => void;
 }
 
@@ -62,6 +63,8 @@ export default function MapView(p: MapViewProps) {
     (async () => {
       const [ml, geo] = await Promise.all([import("maplibre-gl"), loadGeo()]);
       if (cancelled || !el.current) return;
+      // MapLibre v6 (ESM): bundlern emitterar workern som egen fil.
+      ml.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
       const map = new ml.Map({
         container: el.current,
         attributionControl: false,
@@ -94,7 +97,11 @@ export default function MapView(p: MapViewProps) {
             { id: "selected", type: "line", source: "territories", filter: ["in", ["get", "id"], ["literal", []]], paint: { "line-color": MAP.select, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 1.2, 6, 2.4] } },
             { id: "labels", type: "symbol", source: "labels", layout: {
               "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"],
-              "text-size": ["interpolate", ["linear"], ["zoom"], 1, ["case", ["<=", ["get", "rank"], 2], 11, 9], 4, ["case", ["<=", ["get", "rank"], 3], 15, 12], 7, 16],
+              // Storlek 0 döljer etiketten (och dess kollisionsyta) tills man zoomat in tillräckligt.
+              "text-size": ["interpolate", ["linear"], ["zoom"],
+                1, ["case", ["<=", ["get", "rank"], 2], 11, ["<=", ["get", "rank"], 3], 9, 0],
+                2.5, ["case", ["<=", ["get", "rank"], 3], 12, ["<=", ["get", "rank"], 4], 10, 0],
+                4, ["case", ["<=", ["get", "rank"], 5], 13, 10], 7, 16],
               "text-transform": "uppercase", "text-letter-spacing": 0.08, "text-max-width": 7,
               "symbol-sort-key": ["get", "sort"], "text-padding": 4,
             }, paint: { "text-color": MAP.label, "text-halo-color": MAP.halo, "text-halo-width": 1.2, "text-opacity": ["interpolate", ["linear"], ["zoom"], 0.8, 0.55, 2.5, 0.9] } },
@@ -163,14 +170,14 @@ export default function MapView(p: MapViewProps) {
     if (!ready || !map || !p.flyTo || !COUNTRY_LABELS[p.flyTo]) return;
     const l = COUNTRY_LABELS[p.flyTo];
     map.flyTo({ center: [l.x, l.y], zoom: Math.max(map.getZoom(), 2.4), duration: 900, essential: false });
-  }, [ready, p.flyTo]);
+  }, [ready, p.flyTo, p.flyKey]);
 
   const hoverInfo = hover && p.world.countries[hover.id];
   const rel = hoverInfo && hover!.id !== p.world.playerId ? getRelation(p.world, hover!.id, p.world.playerId) : null;
 
   return (
     <div className="absolute inset-0 bg-space" data-testid="map">
-      <div ref={el} className="absolute inset-0" />
+      <div ref={el} className="h-full w-full" />
       {!ready && <div className="absolute inset-0 grid place-items-center text-xs tracking-[0.2em] text-ink-3 uppercase">Loading map</div>}
       {hoverInfo && (
         <div className="pointer-events-none absolute z-10 rounded-sm border border-line bg-panel/95 px-2.5 py-1.5 text-xs shadow-overlay"

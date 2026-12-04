@@ -43,6 +43,12 @@ describe("mock-AI via spelmotorn", () => {
     while (w.date < n.nextMeeting!) advanceDay(w);
     expect(n.status).not.toBe("open");
   });
+  test("EU-medlem kan inte sluta egna handelsavtal", async () => {
+    const w = createWorld("SWE", 1);
+    const r = await runDecision(w, "Propose a free trade agreement with Japan");
+    expect(last(r).meta?.verdict).toBe("rejected");
+    expect(w.negotiations.length).toBe(0);
+  });
   test("investering schemaläggs flera år framåt", async () => {
     const w = createWorld("SWE", 1);
     await runDecision(w, "Build new nuclear power plants");

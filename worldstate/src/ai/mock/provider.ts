@@ -242,6 +242,10 @@ function trade(c: Ctx): R {
       ],
       reactions: [{ country: t.id, text: `"We reserve the right to respond proportionately."` }] });
   }
+  const union = c.w.treaties.find((x) => x.active && x.obligations.includes("customs_union") && x.members.includes(p.id) && c.t.some((t) => !x.members.includes(t.id)));
+  if (union) return base(c, "trade", { verdict: "rejected", feasibility: 0, interpretation: `Negotiate a free trade agreement with ${list(c.t.map((t) => t.name))}.`,
+    narrative: `As a member of the ${union.short} customs union, ${p.name} cannot sign its own trade agreements. Trade policy is negotiated by the union on behalf of all members. Leaving the union would be required, at high cost.`,
+    choices: [{ label: "Improve relations instead", command: `Seek closer cooperation with ${c.t[0].name}` }] });
   return negotiate(c, "trade", c.t.map((t) => t.id), `${list([p.name, ...c.t.map((t) => t.name)])} free trade agreement`, `Negotiate a free trade agreement with ${list(c.t.map((t) => t.name))}.`);
 }
 

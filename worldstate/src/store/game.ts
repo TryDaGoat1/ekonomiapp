@@ -31,6 +31,8 @@ interface GameStore {
   unread: number;
   menuOpen: boolean;
   lastAutosave: string | null;
+  fly: { id: string; n: number } | null;
+  flyTo(id: string): void;
 
   setScreen(s: Screen): void;
   newGame(countryId: string): void;
@@ -57,23 +59,25 @@ const MAX_TICK_REPORT_MSGS = 3;
 export const useGame = create<GameStore>((set, get) => ({
   screen: "menu", world: null, rev: 0, paused: true, speed: 1, selected: null, focus: null,
   mapMode: "political", perspective: "them", panels: { left: true, right: true, bottom: true },
-  sheet: null, newsDetail: null, highlight: [], busy: false, unread: 0, menuOpen: false, lastAutosave: null,
+  sheet: null, newsDetail: null, highlight: [], busy: false, unread: 0, menuOpen: false, lastAutosave: null, fly: null,
+  flyTo: (id) => set({ fly: { id, n: (get().fly?.n ?? 0) + 1 }, selected: id }),
 
   setScreen: (screen) => set({ screen }),
   newGame(countryId) {
     const w = createWorld(countryId);
+    try { w.settings.autoPauseImportance = JSON.parse(localStorage.getItem("worldstate:settings") ?? "{}").autoPause ?? 3; } catch { /* standard */ }
     const c = w.countries[countryId];
     w.chat.push({ id: newId(w, "m"), date: w.date, role: "advisor", text:
       `Welcome, ${c.government.includes("monarchy") ? "Your Majesty's government" : "Prime Minister"}. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
       `stability ${Math.round(c.stats.stability)}/100 and approval ${Math.round(c.stats.approval)}. Time is paused. Ask for a briefing or give your first order.`,
       meta: { speaker: "Chief of Staff", choices: [{ label: "Situation briefing", command: "What is our situation?" }] } });
-    set({ world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political" });
+    set({ world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
     void get().saveGame("Autosave", true);
   },
   async loadGame(slot) {
     const w = await storage.load(slot).catch(() => null);
     if (!w) return false;
-    set({ world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false });
+    set({ world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
     return true;
   },
   async saveGame(name, auto = false) {

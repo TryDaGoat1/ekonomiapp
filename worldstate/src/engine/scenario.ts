@@ -63,6 +63,7 @@ function buildCountry(b: Base): CountryState {
 
 /** Grannskap från basdata (landgränser). */
 export const BORDERS: Record<string, string[]> = Object.fromEntries(baseCountries.map((c) => [c.id, c.borders]));
+export const LANDLOCKED = new Set(baseCountries.filter((c) => c.landlocked).map((c) => c.id));
 export const ALT_NAMES: Record<string, string[]> = Object.fromEntries(baseCountries.map((c) => [c.id, c.altNames]));
 export const COUNTRY_LABELS: Record<string, { x: number; y: number; rank: number }> = Object.fromEntries(
   baseCountries.map((c) => [c.id, { x: c.labelX ?? c.latlng[1], y: c.labelY ?? c.latlng[0], rank: c.labelRank ?? 5 }]),

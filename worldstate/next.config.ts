@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   output: "export",
   images: { unoptimized: true },
   reactStrictMode: true,
+  outputFileTracingRoot: import.meta.dirname,
+  eslint: { ignoreDuringBuilds: true },
 };
 
 export default nextConfig;

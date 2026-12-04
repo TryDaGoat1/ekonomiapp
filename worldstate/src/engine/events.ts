@@ -8,6 +8,7 @@ import { evaluateProposal } from "./interest";
 import { startNegotiation } from "./negotiations";
 import { chance, nextRandom, pick } from "./rng";
 import { adjustBaseline, adjustMutual, getRelation, isAtWar } from "./relations";
+import { LANDLOCKED } from "./scenario";
 import { militaryStrength } from "./stats";
 import type { CountryState, NewsItem, ScheduledEvent, WorldState } from "./types";
 
@@ -91,7 +92,8 @@ const DISASTERS: Record<string, string[]> = {
 
 function naturalDisaster(w: WorldState) {
   const c = weighted(w, living(w), (x) => Math.sqrt(x.stats.population) * (x.region === "Asia" ? 1.5 : 1));
-  const kind = pick(w, DISASTERS[c.region] ?? DISASTERS.Asia);
+  const options = (DISASTERS[c.region] ?? DISASTERS.Asia).filter((k) => !LANDLOCKED.has(c.id) || !/typhoon|hurricane|cyclone|storm/.test(k));
+  const kind = pick(w, options.length ? options : ["severe flooding"]);
   const severity = nextRandom(w);
   const actions: EngineAction[] = [
     { type: "stat", country: c.id, stat: "gdpGrowth", delta: -(0.2 + severity * 1.2) },
@@ -151,8 +153,8 @@ function cooperation(w: WorldState) {
 }
 
 function economicShock(w: WorldState) {
-  const c = weighted(w, living(w), (x) => 1 + Math.max(0, x.stats.debt - 80) / 20 + Math.max(0, x.stats.inflation - 10) / 5 + (x.stats.stability < 35 ? 2 : 0));
-  const severe = c.stats.debt > 120 || c.stats.inflation > 25;
+  const c = weighted(w, living(w), (x) => 1 + Math.max(0, x.stats.debt - 100) / 60 + Math.max(0, x.stats.inflation - 10) / 5 + (x.stats.stability < 35 ? 2 : 0) + (x.stats.budgetBalance < -6 ? 1 : 0));
+  const severe = (c.stats.debt > 120 && c.stats.inflation > 8) || c.stats.inflation > 25 || (c.stats.debt > 90 && c.stats.budgetBalance < -6);
   applyAll(w, [
     { type: "stat", country: c.id, stat: "gdpGrowth", delta: severe ? -3 : -1.2 },
     { type: "stat", country: c.id, stat: "approval", delta: severe ? -7 : -3 },

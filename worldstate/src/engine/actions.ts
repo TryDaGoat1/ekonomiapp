@@ -1,0 +1,230 @@
+/**
+ * Motoråtgärder: det enda sättet att ändra spelvärlden.
+ * AI-svar (mock eller riktig modell) översätts till dessa, valideras med Zod och regler, och appliceras här.
+ */
+import { z } from "zod";
+import { addDays } from "./date";
+import {
+  adjustBaseline, adjustMutual, adjustRelation, enforceCaps, getRelation, removeFromMatrix,
+} from "./relations";
+import { newId } from "./scenario";
+import { clampStat, STAT_BY_ID } from "./stats";
+import type { NewsCategory, WorldState } from "./types";
+
+const Id = z.string().min(2).max(12);
+const NEWS_CATS = ["diplomacy", "economy", "politics", "military", "conflict", "disaster", "technology", "treaty", "player", "election", "society"] as const;
+const GOVS = ["presidential_republic", "parliamentary_republic", "semi_presidential", "constitutional_monarchy", "absolute_monarchy", "one_party_state", "military_junta", "theocracy", "transitional"] as const;
+
+export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
+  z.discriminatedUnion("type", [
+    z.object({ type: z.literal("relation"), from: Id, to: Id, delta: z.number().min(-60).max(60), mutual: z.boolean().optional(), lasting: z.number().min(0).max(1).optional() }),
+    z.object({ type: z.literal("stat"), country: Id, stat: z.string(), delta: z.number() }),
+    z.object({ type: z.literal("alignment"), country: Id, delta: z.number().min(-1).max(1) }),
+    z.object({ type: z.literal("credibility"), country: Id, delta: z.number().min(-50).max(50) }),
+    z.object({ type: z.literal("treaty_create"), name: z.string().min(2).max(80), short: z.string().min(1).max(24), treatyType: z.enum(["defense", "political", "economic", "integration", "organization"]), capTier: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]), members: z.array(Id).min(2), obligations: z.array(z.string()) }),
+    z.object({ type: z.literal("treaty_join"), treatyId: z.string(), country: Id }),
+    z.object({ type: z.literal("treaty_leave"), treatyId: z.string(), country: Id }),
+    z.object({ type: z.literal("sanction"), from: Id, to: Id, active: z.boolean() }),
+    z.object({ type: z.literal("war_declare"), attacker: Id, defender: Id }),
+    z.object({ type: z.literal("war_end"), a: Id, b: Id }),
+    z.object({ type: z.literal("merge"), absorber: Id, absorbed: Id, newName: z.string().max(60).optional() }),
+    z.object({ type: z.literal("territory"), territory: z.string(), to: Id }),
+    z.object({ type: z.literal("government"), country: Id, government: z.enum(GOVS) }),
+    z.object({ type: z.literal("currency"), country: Id, code: z.string().min(2).max(5), name: z.string().min(2).max(40) }),
+    z.object({ type: z.literal("news"), headline: z.string().min(3).max(160), body: z.string().max(1200), countries: z.array(Id), category: z.enum(NEWS_CATS), importance: z.union([z.literal(1), z.literal(2), z.literal(3)]) }),
+    z.object({ type: z.literal("schedule"), days: z.number().int().min(1).max(3650), title: z.string().max(120), actions: z.array(z.unknown()), condition: z.object({ kind: z.enum(["country_alive", "not_at_war", "negotiation_open"]), ref: z.string(), ref2: z.string().optional() }).optional() }),
+  ]),
+);
+
+export type EngineAction =
+  | { type: "relation"; from: string; to: string; delta: number; mutual?: boolean; lasting?: number }
+  | { type: "stat"; country: string; stat: string; delta: number }
+  | { type: "alignment"; country: string; delta: number }
+  | { type: "credibility"; country: string; delta: number }
+  | { type: "treaty_create"; name: string; short: string; treatyType: "defense" | "political" | "economic" | "integration" | "organization"; capTier: 0 | 1 | 2 | 3; members: string[]; obligations: string[] }
+  | { type: "treaty_join"; treatyId: string; country: string }
+  | { type: "treaty_leave"; treatyId: string; country: string }
+  | { type: "sanction"; from: string; to: string; active: boolean }
+  | { type: "war_declare"; attacker: string; defender: string }
+  | { type: "war_end"; a: string; b: string }
+  | { type: "merge"; absorber: string; absorbed: string; newName?: string }
+  | { type: "territory"; territory: string; to: string }
+  | { type: "government"; country: string; government: (typeof GOVS)[number] }
+  | { type: "currency"; country: string; code: string; name: string }
+  | { type: "news"; headline: string; body: string; countries: string[]; category: NewsCategory; importance: 1 | 2 | 3 }
+  | { type: "schedule"; days: number; title: string; actions: unknown[]; condition?: { kind: "country_alive" | "not_at_war" | "negotiation_open"; ref: string; ref2?: string } };
+
+export interface ApplyResult { ok: boolean; error?: string; effect?: string }
+
+const alive = (w: WorldState, id: string) => !!w.countries[id]?.alive;
+const name = (w: WorldState, id: string) => w.countries[id]?.name ?? id;
+const fail = (error: string): ApplyResult => ({ ok: false, error });
+
+export function addNews(w: WorldState, n: { headline: string; body: string; countries: string[]; category: NewsCategory; importance: 1 | 2 | 3; consequences?: string[] }) {
+  const item = { id: newId(w, "n"), date: w.date, consequences: [], ...n };
+  w.news.unshift(item);
+  if (w.news.length > 400) w.news.length = 400;
+  return item;
+}
+
+/** Validerar (schema + regler) och applicerar en åtgärd. Muterar världen. */
+export function applyAction(w: WorldState, raw: unknown): ApplyResult {
+  const parsed = ActionSchema.safeParse(raw);
+  if (!parsed.success) return fail("Invalid action: " + parsed.error.issues[0]?.message);
+  const a = parsed.data;
+  switch (a.type) {
+    case "relation": {
+      if (!alive(w, a.from) || !alive(w, a.to) || a.from === a.to) return fail("Unknown or identical countries");
+      const before = getRelation(w, a.from, a.to);
+      if (a.mutual) adjustMutual(w, a.from, a.to, a.delta); else adjustRelation(w, a.from, a.to, a.delta);
+      const lasting = a.lasting ?? 0.5;
+      adjustBaseline(w, a.from, a.to, a.delta * lasting);
+      if (a.mutual) adjustBaseline(w, a.to, a.from, a.delta * lasting);
+      const after = getRelation(w, a.from, a.to);
+      return { ok: true, effect: `${name(w, a.from)} → ${name(w, a.to)}: ${Math.round(before)} → ${Math.round(after)}` };
+    }
+    case "stat": {
+      const c = w.countries[a.country];
+      if (!c?.alive || !STAT_BY_ID[a.stat]) return fail("Unknown country or stat");
+      c.stats[a.stat] = clampStat(a.stat, c.stats[a.stat] + a.delta);
+      const label = STAT_BY_ID[a.stat].label;
+      return { ok: true, effect: `${c.name}: ${label} ${a.delta > 0 ? "+" : ""}${round1(a.delta)}` };
+    }
+    case "alignment": {
+      const c = w.countries[a.country];
+      if (!c?.alive) return fail("Unknown country");
+      c.alignment = Math.max(-1, Math.min(1, c.alignment + a.delta));
+      return { ok: true };
+    }
+    case "credibility": {
+      const c = w.countries[a.country];
+      if (!c?.alive) return fail("Unknown country");
+      c.credibility = Math.max(0, Math.min(100, c.credibility + a.delta));
+      return { ok: true, effect: `${c.name}: credibility ${a.delta > 0 ? "+" : ""}${a.delta}` };
+    }
+    case "treaty_create": {
+      const members = [...new Set(a.members)].filter((m) => alive(w, m));
+      if (members.length < 2) return fail("A treaty needs at least two living members");
+      const t = { id: newId(w, "t"), name: a.name, short: a.short, type: a.treatyType, capTier: a.capTier, members, obligations: a.obligations, founded: w.date, active: true };
+      w.treaties.push(t);
+      return { ok: true, effect: `Treaty created: ${a.name} (${members.map((m) => name(w, m)).join(", ")})` };
+    }
+    case "treaty_join": {
+      const t = w.treaties.find((x) => x.id === a.treatyId && x.active);
+      if (!t || !alive(w, a.country)) return fail("Unknown treaty or country");
+      if (t.members.includes(a.country)) return fail(`${name(w, a.country)} is already a member of ${t.short}`);
+      t.members.push(a.country);
+      return { ok: true, effect: `${name(w, a.country)} joined ${t.short}` };
+    }
+    case "treaty_leave": {
+      const t = w.treaties.find((x) => x.id === a.treatyId && x.active);
+      if (!t || !t.members.includes(a.country)) return fail("Not a member of that treaty");
+      t.members = t.members.filter((m) => m !== a.country);
+      if (t.members.length < 2 || (t.hub && !t.members.includes(t.hub))) t.active = false;
+      enforceCaps(w);
+      return { ok: true, effect: `${name(w, a.country)} left ${t.short}` };
+    }
+    case "sanction": {
+      if (!alive(w, a.from) || !alive(w, a.to) || a.from === a.to) return fail("Invalid sanction parties");
+      const key = `${a.from}>${a.to}`;
+      const has = w.sanctions.includes(key);
+      if (a.active && has) return fail(`${name(w, a.from)} already sanctions ${name(w, a.to)}`);
+      if (!a.active && !has) return fail(`${name(w, a.from)} has no sanctions on ${name(w, a.to)}`);
+      w.sanctions = a.active ? [...w.sanctions, key] : w.sanctions.filter((s) => s !== key);
+      return { ok: true, effect: `${name(w, a.from)} ${a.active ? "imposed" : "lifted"} sanctions on ${name(w, a.to)}` };
+    }
+    case "war_declare": {
+      if (!alive(w, a.attacker) || !alive(w, a.defender) || a.attacker === a.defender) return fail("Invalid war parties");
+      if (w.wars.some((x) => [x.attackers, x.defenders].some((s) => s.includes(a.attacker)) && [x.attackers, x.defenders].some((s) => s.includes(a.defender))))
+        return fail("Already at war");
+      w.wars.push({ id: newId(w, "war"), name: `${name(w, a.attacker)}–${name(w, a.defender)} War`, attackers: [a.attacker], defenders: [a.defender], started: w.date, intensity: 60 });
+      adjustMutual(w, a.attacker, a.defender, -60);
+      adjustBaseline(w, a.attacker, a.defender, -40);
+      adjustBaseline(w, a.defender, a.attacker, -45);
+      return { ok: true, effect: `War: ${name(w, a.attacker)} vs ${name(w, a.defender)}` };
+    }
+    case "war_end": {
+      const before = w.wars.length;
+      w.wars = w.wars.filter((x) => !((x.attackers.includes(a.a) && x.defenders.includes(a.b)) || (x.attackers.includes(a.b) && x.defenders.includes(a.a))));
+      if (w.wars.length === before) return fail("No war between those countries");
+      adjustMutual(w, a.a, a.b, 12);
+      adjustBaseline(w, a.a, a.b, 15);
+      adjustBaseline(w, a.b, a.a, 15);
+      return { ok: true, effect: `Peace between ${name(w, a.a)} and ${name(w, a.b)}` };
+    }
+    case "merge":
+      return merge(w, a.absorber, a.absorbed, a.newName);
+    case "territory": {
+      const t = w.territories[a.territory];
+      if (!t || !alive(w, a.to)) return fail("Unknown territory or country");
+      const prev = t.owner;
+      t.owner = a.to;
+      return { ok: true, effect: `${t.name}: ${prev ? name(w, prev) : "none"} → ${name(w, a.to)}` };
+    }
+    case "government": {
+      const c = w.countries[a.country];
+      if (!c?.alive) return fail("Unknown country");
+      c.government = a.government;
+      return { ok: true, effect: `${c.name}: new system of government (${a.government.replace(/_/g, " ")})` };
+    }
+    case "currency": {
+      const c = w.countries[a.country];
+      if (!c?.alive) return fail("Unknown country");
+      c.currency = { code: a.code, name: a.name };
+      return { ok: true, effect: `${c.name} adopted ${a.name}` };
+    }
+    case "news": {
+      addNews(w, { ...a, countries: a.countries.filter((c) => alive(w, c)) });
+      return { ok: true };
+    }
+    case "schedule": {
+      w.scheduled.push({ id: newId(w, "ev"), due: addDays(w.date, a.days), title: a.title, actions: a.actions, condition: a.condition, status: "pending", source: "player" });
+      return { ok: true, effect: `Scheduled: ${a.title} (${a.days} days)` };
+    }
+  }
+}
+
+/** Slår ihop två länder: territorier, befolkning och ekonomi överförs; relationen mellan dem upphör. */
+function merge(w: WorldState, absorberId: string, absorbedId: string, newName?: string): ApplyResult {
+  const A = w.countries[absorberId], B = w.countries[absorbedId];
+  if (!A?.alive || !B?.alive || A === B) return fail("Invalid union parties");
+  const ga = A.stats.gdp, gb = B.stats.gdp;
+  for (const [k, v] of Object.entries(A.stats)) {
+    if (k === "gdp" || k === "population") A.stats[k] = v + (B.stats[k] ?? 0);
+    else A.stats[k] = clampStat(k, (v * ga + (B.stats[k] ?? v) * gb) / (ga + gb));
+  }
+  for (const t of Object.values(w.territories)) if (t.owner === absorbedId) t.owner = absorberId;
+  for (const t of w.treaties) {
+    t.members = t.members.filter((m) => m !== absorbedId);
+    if (t.members.length < 2) t.active = false;
+  }
+  for (const war of w.wars) {
+    war.attackers = [...new Set(war.attackers.map((m) => (m === absorbedId ? absorberId : m)))];
+    war.defenders = [...new Set(war.defenders.map((m) => (m === absorbedId ? absorberId : m)))];
+  }
+  w.wars = w.wars.filter((x) => !x.attackers.some((m) => x.defenders.includes(m)));
+  w.sanctions = w.sanctions.filter((s) => !s.includes(absorbedId));
+  for (const n of w.negotiations) if (n.status === "open" && (n.parties.includes(absorbedId) || n.proposer === absorbedId)) n.status = "withdrawn";
+  A.alignment = (A.alignment * ga + B.alignment * gb) / (ga + gb);
+  A.languages = [...new Set([...A.languages, ...B.languages])];
+  const oldName = A.name;
+  if (newName) { A.name = newName; A.officialName = newName; A.flag = null; }
+  A.notes.push(`Union of ${oldName} and ${B.name} (${w.date})`);
+  B.alive = false;
+  removeFromMatrix(w, absorbedId);
+  if (w.playerId === absorbedId) w.playerId = absorberId;
+  return { ok: true, effect: `${B.name} merged into ${A.name}` };
+}
+
+export const round1 = (v: number) => Math.round(v * 10) / 10;
+
+/** Applicerar en lista och samlar effekter/fel. */
+export function applyAll(w: WorldState, actions: unknown[]) {
+  const effects: string[] = [], errors: string[] = [];
+  for (const a of actions) {
+    const r = applyAction(w, a);
+    if (r.ok && r.effect) effects.push(r.effect);
+    if (!r.ok && r.error) errors.push(r.error);
+  }
+  return { effects, errors };
+}

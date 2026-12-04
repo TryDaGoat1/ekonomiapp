@@ -1,0 +1,141 @@
+/** Global spelstatus (Zustand). Världen muteras av motorn; `rev` räknas upp för att trigga omritning. */
+"use client";
+import { create } from "zustand";
+import { runDecision } from "@/ai/service";
+import { newId, createWorld } from "@/engine/scenario";
+import { advanceDay } from "@/engine/simulation";
+import type { ChatMessage, NewsItem, WorldState } from "@/engine/types";
+import { AUTOSAVE_SLOT, storage } from "@/storage/saves";
+import type { MapMode } from "@/map/modes";
+import { newsChoices } from "./reactions";
+
+export type Screen = "menu" | "select" | "game";
+export type Speed = 1 | 2 | 5 | 10;
+export type Sheet = null | "country" | "advisor" | "news" | "menu";
+
+interface GameStore {
+  screen: Screen;
+  world: WorldState | null;
+  rev: number;
+  paused: boolean;
+  speed: Speed;
+  selected: string | null;
+  focus: string | null;
+  mapMode: MapMode;
+  perspective: "them" | "us";
+  panels: { left: boolean; right: boolean; bottom: boolean };
+  sheet: Sheet;
+  newsDetail: string | null;
+  highlight: string[];
+  busy: boolean;
+  unread: number;
+  menuOpen: boolean;
+  lastAutosave: string | null;
+
+  setScreen(s: Screen): void;
+  newGame(countryId: string): void;
+  loadGame(slot: string): Promise<boolean>;
+  saveGame(name: string, auto?: boolean): Promise<void>;
+  exitToMenu(): Promise<void>;
+  tick(): void;
+  setPaused(p: boolean): void;
+  setSpeed(s: Speed): void;
+  select(id: string | null): void;
+  setFocus(id: string | null): void;
+  setMapMode(m: MapMode): void;
+  setPerspective(p: "them" | "us"): void;
+  togglePanel(p: "left" | "right" | "bottom"): void;
+  setSheet(s: Sheet): void;
+  openNews(id: string | null): void;
+  send(text: string): Promise<void>;
+  setMenuOpen(o: boolean): void;
+  bump(): void;
+}
+
+const MAX_TICK_REPORT_MSGS = 3;
+
+export const useGame = create<GameStore>((set, get) => ({
+  screen: "menu", world: null, rev: 0, paused: true, speed: 1, selected: null, focus: null,
+  mapMode: "political", perspective: "them", panels: { left: true, right: true, bottom: true },
+  sheet: null, newsDetail: null, highlight: [], busy: false, unread: 0, menuOpen: false, lastAutosave: null,
+
+  setScreen: (screen) => set({ screen }),
+  newGame(countryId) {
+    const w = createWorld(countryId);
+    const c = w.countries[countryId];
+    w.chat.push({ id: newId(w, "m"), date: w.date, role: "advisor", text:
+      `Welcome, ${c.government.includes("monarchy") ? "Your Majesty's government" : "Prime Minister"}. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
+      `stability ${Math.round(c.stats.stability)}/100 and approval ${Math.round(c.stats.approval)}. Time is paused. Ask for a briefing or give your first order.`,
+      meta: { speaker: "Chief of Staff", choices: [{ label: "Situation briefing", command: "What is our situation?" }] } });
+    set({ world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political" });
+    void get().saveGame("Autosave", true);
+  },
+  async loadGame(slot) {
+    const w = await storage.load(slot).catch(() => null);
+    if (!w) return false;
+    set({ world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false });
+    return true;
+  },
+  async saveGame(name, auto = false) {
+    const w = get().world;
+    if (!w) return;
+    const slot = auto ? AUTOSAVE_SLOT : `manual_${Date.now().toString(36)}`;
+    try {
+      await storage.save(slot, name, w, auto);
+      if (auto) set({ lastAutosave: w.date });
+    } catch (e) {
+      console.warn("Save failed", e);
+    }
+  },
+  async exitToMenu() {
+    await get().saveGame("Autosave", true);
+    set({ screen: "menu", paused: true, menuOpen: false, sheet: null });
+  },
+  tick() {
+    const { world: w, paused } = get();
+    if (!w || paused) return;
+    const report = advanceDay(w);
+    const notes: ChatMessage[] = [];
+    for (const n of report.negotiations) {
+      if (n.negotiation.proposer !== w.playerId && !n.negotiation.parties.includes(w.playerId)) continue;
+      notes.push({ id: newId(w, "m"), date: w.date, role: "advisor", text: `${n.negotiation.title}: ${n.message}`,
+        meta: { speaker: "Foreign Ministry", choices: n.needsPlayer ? [
+          { label: "Accept terms", command: `/accept-counter ${n.negotiation.id}` },
+          { label: "Reject", command: `/reject-counter ${n.negotiation.id}` }] : undefined } });
+    }
+    const relevant = report.news.filter((n) => n.importance >= 3 || n.countries.includes(w.playerId)).slice(0, MAX_TICK_REPORT_MSGS);
+    for (const n of relevant) notes.push(newsMessage(w, n));
+    if (notes.length) w.chat.push(...notes);
+    const pause = report.shouldPause;
+    set({ rev: get().rev + 1, paused: pause ? true : get().paused, unread: get().unread + notes.length });
+    if (w.date.endsWith("-01") || pause) void get().saveGame("Autosave", true);
+  },
+  setPaused: (paused) => { set({ paused }); if (paused) void get().saveGame("Autosave", true); },
+  setSpeed: (speed) => set({ speed }),
+  select: (selected) => set({ selected }),
+  setFocus: (focus) => set({ focus }),
+  setMapMode: (mapMode) => set({ mapMode }),
+  setPerspective: (perspective) => set({ perspective }),
+  togglePanel: (p) => set({ panels: { ...get().panels, [p]: !get().panels[p] } }),
+  setSheet: (sheet) => set({ sheet, unread: sheet === "advisor" ? 0 : get().unread }),
+  openNews: (id) => {
+    const n = id ? get().world?.news.find((x) => x.id === id) : null;
+    set({ newsDetail: id, highlight: n ? n.countries : [] });
+  },
+  async send(text) {
+    const w = get().world;
+    if (!w || !text.trim() || get().busy) return;
+    set({ busy: true });
+    try {
+      await runDecision(w, text);
+    } finally {
+      set({ busy: false, rev: get().rev + 1 });
+    }
+  },
+  setMenuOpen: (menuOpen) => set({ menuOpen, paused: menuOpen ? true : get().paused }),
+  bump: () => set({ rev: get().rev + 1 }),
+}));
+
+function newsMessage(w: WorldState, n: NewsItem): ChatMessage {
+  return { id: newId(w, "m"), date: w.date, role: "system", text: n.headline, meta: { speaker: "Situation Room", newsId: n.id, choices: newsChoices(w, n) } };
+}

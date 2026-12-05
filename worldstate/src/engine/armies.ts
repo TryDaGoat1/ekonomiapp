@@ -361,3 +361,10 @@ export function armyDays(a: Army): number {
 
 export const isIntel = (w: WorldState, from: CountryId, to: CountryId) => (w.intel?.[`${from}>${to}`] ?? "") >= w.date;
 export const intelUntil = (w: WorldState, days: number) => addDays(w.date, days);
+
+/** Arméer som visas på kartan: egna, allierades (försvars- eller integrationsavtal) och främmande trupper på vår mark. */
+export function visibleArmies(w: WorldState, keep?: string | null): Army[] {
+  const p = w.playerId;
+  const allies = new Set(w.treaties.filter((t) => t.active && t.members.includes(p) && (t.type === "defense" || t.type === "integration")).flatMap((t) => t.members));
+  return (w.armies ?? []).filter((a) => a.owner === p || allies.has(a.owner) || w.provinceOwner[a.location] === p || a.id === keep);
+}

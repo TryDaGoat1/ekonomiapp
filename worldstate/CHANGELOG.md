@@ -1,5 +1,10 @@
 # Ändringslogg
 
+## 0.4.1 – 2026-12-05
+- Arméernas flaggor sitter nu fast på kartan när kameran rör sig (tidigare släpade de efter p.g.a. en CSS-övergång
+  på samma `transform` som MapLibre använder för placering). Kontrolleras i e2e under panorering.
+- Kartan visar bara egna arméer, allierades (försvars- eller integrationsavtal) och främmande trupper på eget territorium.
+
 ## 0.4.0 – 2026-12-05
 - **Arméer**: alla länder har arméer ("Army 1, 2, 3 …") vid sina största städer, med landets flagga på kartan.
   Klicka på en armé för statistik (trupper, moral, erfarenhet, strider), namnbyte och order: flytta genom att klicka

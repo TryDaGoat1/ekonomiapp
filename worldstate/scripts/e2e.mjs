@@ -99,6 +99,24 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   await panel.getByRole("tab", { name: /Advisor/ }).click();
   ok(await page.getByTestId("army-marker").count() > 0, `${vp.name}: army markers on map`);
   if (vp.name === "mobile") await page.getByRole("button", { name: "Close panel" }).click();
+  {
+    // Arméer sitter fast på kartan: knappen ritas exakt där MapLibre placerar markören, även under drag.
+    const lag = () => page.evaluate(() => {
+      const c = document.querySelector(".maplibregl-canvas").getBoundingClientRect(); let mx = 0;
+      for (const r of document.querySelectorAll(".army-pin")) {
+        const m = r.style.transform.match(/\) translate\(([-\d.]+)px, ([-\d.]+)px\)/); if (!m) continue;
+        const b = r.firstChild.getBoundingClientRect(); mx = Math.max(mx, Math.hypot(b.x + b.width / 2 - c.x - +m[1], b.y + b.height / 2 - c.y - +m[2]));
+      }
+      return mx;
+    });
+    const mb = await page.getByTestId("map").boundingBox();
+    const x0 = mb.x + mb.width / 2, y0 = mb.y + mb.height * 0.7;
+    await page.mouse.move(x0, y0); await page.mouse.down();
+    let worst = 0;
+    for (let s = 1; s <= 5; s++) { await page.mouse.move(x0 + s * 15, y0 - s * 5, { steps: 2 }); worst = Math.max(worst, await lag()); }
+    await page.mouse.up();
+    ok(worst < 1.5, `${vp.name}: army markers stay fixed to the map while panning (${worst.toFixed(1)} px)`);
+  }
 
   // Tid (stora nyheter och beslut stänger vi när de dyker upp)
   const dismiss = async () => {

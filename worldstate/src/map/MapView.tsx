@@ -12,7 +12,7 @@ import { getRelation, isAtWar, relationLevel } from "@/engine/relations";
 import type { WorldState } from "@/engine/types";
 import { loadGeo, loadGlyphs, type GeoData } from "./geo";
 import { computeColors, MAP, type MapMode } from "./modes";
-import { isIntel, provincePoint } from "@/engine/armies";
+import { provincePoint, visibleArmies } from "@/engine/armies";
 import { asset } from "./geo";
 
 export interface MapViewProps {
@@ -38,11 +38,6 @@ export interface MapViewProps {
 }
 
 /** Arméer som visas: våra, fienders (i krig med oss), valt land och länder vi har underrättelser om. */
-function visibleArmies(w: WorldState, selected: string | null) {
-  const p = w.playerId;
-  return (w.armies ?? []).filter((a) => a.owner === p || a.owner === selected || isAtWar(w, p, a.owner) || isIntel(w, p, a.owner));
-}
-
 function labelData(w: WorldState) {
   const features = [];
   for (const c of Object.values(w.countries)) {
@@ -247,7 +242,7 @@ export default function MapView(p: MapViewProps) {
     const map = mapRef.current, ml = mlRef.current;
     if (!ready || !map || !ml) return;
     const w = p.world;
-    const list = p.interactive === false ? [] : visibleArmies(w, p.selected);
+    const list = p.interactive === false ? [] : visibleArmies(w, p.armyId);
     const seen = new Set<string>();
     const stack: Record<string, number> = {};
     for (const a of list) {
@@ -260,11 +255,15 @@ export default function MapView(p: MapViewProps) {
       const key = `${pt.x},${pt.y},${i},${tone},${label},${a.path?.length ? 1 : 0},${p.armyId === a.id ? 1 : 0},${c?.flag}`;
       let cur = markers.current.get(a.id);
       if (!cur) {
+        // MapLibre positionerar markörens rotelement med transform; all stil ligger därför på knappen inuti.
+        const root = document.createElement("div");
+        root.className = "army-pin";
         const el = document.createElement("button");
         el.type = "button";
         el.dataset.testid = "army-marker";
         el.addEventListener("click", (ev) => { ev.stopPropagation(); props.current.onArmy?.(a.id); });
-        const m = new ml.Marker({ element: el, anchor: "center" }).setLngLat([pt.x, pt.y]).addTo(map);
+        root.appendChild(el);
+        const m = new ml.Marker({ element: root, anchor: "center", subpixelPositioning: true, opacityWhenCovered: "0" }).setLngLat([pt.x, pt.y]).addTo(map);
         cur = { m, el, key: "" };
         markers.current.set(a.id, cur);
       }
@@ -283,7 +282,7 @@ export default function MapView(p: MapViewProps) {
       geometry: { type: "LineString" as const, coordinates: [a.location, ...a.path!.map((x) => x.replace("~", ""))].map((pid) => { const q = provincePoint(pid); return [q.x, q.y]; }) },
     }));
     (map.getSource("paths") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: paths });
-  }, [ready, p.rev, p.world, p.selected, p.armyId, p.interactive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, p.rev, p.world, p.armyId, p.interactive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const map = mapRef.current;

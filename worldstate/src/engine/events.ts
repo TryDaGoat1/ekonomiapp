@@ -2,6 +2,7 @@
  * Händelsesystemet: schemalagda händelser (med villkor) och självständiga världshändelser
  * som uppstår ur världens tillstånd. Ren regelbaserad kod – inga AI-anrop.
  */
+import { playerElectionChance } from "./domestic";
 import { addNews, applyAll, type EngineAction } from "./actions";
 import { addDays } from "./date";
 import { evaluateProposal } from "./interest";
@@ -75,7 +76,7 @@ function elections(w: WorldState) {
       addNews(w, { headline: `${c.name} holds elections; ruling camp declared winner`, body: `Observers questioned the fairness of the vote in ${c.name}. The incumbent government remains in power.`, countries: [c.id], category: "election", importance: 1 });
       continue;
     }
-    const pIncumbent = 0.2 + c.stats.approval / 100;
+    const pIncumbent = playerElectionChance(w, c.id) ?? 0.2 + c.stats.approval / 100;
     if (chance(w, pIncumbent)) {
       applyAll(w, [{ type: "stat", country: c.id, stat: "approval", delta: 4 }, { type: "stat", country: c.id, stat: "stability", delta: 2 }]);
       addNews(w, { headline: `Incumbents re-elected in ${c.name}`, body: `Voters in ${c.name} returned the governing coalition to power with ${Math.round(40 + c.stats.approval / 5)}% of the vote.`, countries: [c.id], category: "election", importance: big(c) ? 2 : 1, consequences: ["Policy continuity expected"] });

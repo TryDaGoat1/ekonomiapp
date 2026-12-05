@@ -18,6 +18,7 @@ import { lastWithTargets, mentions } from "../memory";
 import { airStrike, armyOrder as armyOrderIntent, peaceTerms, regionIndependence, spy, SPY_RE, STRIKE_RE } from "./military";
 import { findArmy } from "@/engine/armies";
 import { mobilizeTerms, mobilizeView } from "@/engine/costs";
+import { LEVEL_LABEL, fiscalRoom } from "@/engine/treasury";
 import { aidRequest, intelRequest, wantsAid, wantsIntel } from "./aid";
 import { allMovements } from "@/engine/separatism";
 import { parentOf } from "@/engine/separatism";
@@ -27,6 +28,7 @@ import { playerAlliances, position, ruleFor, RULE_LABEL, VOTE_INFO } from "@/eng
 const ALLY_REF = /\b(our|my|the) (alliance|pact|bloc|coalition|defen[cs]e (pact|alliance|union))\b|\balliance (page|tab|members|vote|votes|voting)\b|\bpropose (a )?vote\b|\bvote on\b/;
 const INTENTS: { re: RegExp; fn: (c: Ctx) => R }[] = [
   { re: /\b(create|form|found|start|establish|launch|set up|make)\b.{0,30}\b(alliance|pact|bloc|coalition|organi[sz]ation|union)\b.{0,80}\b(called|named)\b|\b(new|own) (defen[cs]e |military |economic |political )?(alliance|bloc|coalition)\b/, fn: allianceCreate },
+  { re: /^(?!.*\b(military|defen[cs]e|army|armed forces)\b).*\b(budget|treasury|finances|fiscal|deficit|public debt|our debt|bailout)\b/, fn: treasury },
   { re: /^(what|how|who|why|should|status|brief|advise|advice|recommend|summar|tell me|show me)|\?\s*$/, fn: briefing },
   { re: /\b(offensive|defensive)\b/, fn: stance },
   { re: /\bmobilize\b/, fn: mobilize },
@@ -250,7 +252,9 @@ function peace(c: Ctx): R {
   const ownWar = w.wars.find((x) => [...x.attackers, ...x.defenders].includes(p.id) && (!c.t.length || c.t.some((t) => [...x.attackers, ...x.defenders].includes(t.id))));
   if (ownWar) {
     const enemy = ownWar.attackers.includes(p.id) ? ownWar.defenders[0] : ownWar.attackers[0];
-    return negotiate(c, "peace", [enemy], `Peace talks with ${nm(c, enemy)}`, `Open peace negotiations with ${nm(c, enemy)}.`);
+    return base(c, "peace", { verdict: "executed", feasibility: 70, interpretation: `Open a peace conference with ${nm(c, enemy)}.`,
+      narrative: "The conference room is ready. Draw the new border on the map, add reparations, a demilitarized zone or a prisoner exchange, and see how they judge each term before you propose.",
+      actions: [{ type: "peace_open", enemy }], open: "peace" });
   }
   const war = w.wars.find((x) => c.t.some((t) => [...x.attackers, ...x.defenders].includes(t.id))) ?? (c.t.length ? undefined : w.wars[0]);
   if (!war) return base(c, "peace", { verdict: "clarify", feasibility: 0, interpretation: "Mediate a conflict.", narrative: c.t.length ? `There is no active war involving ${list(c.t.map((t) => t.name))}.` : "There are no active wars." });
@@ -264,6 +268,15 @@ function peace(c: Ctx): R {
     narrative: `${nm(c, a)} and ${nm(c, d)} accepted ${p.name}'s offer to host talks. Success depends on both governments' calculations.`,
     negotiation: { kind: "peace", title: `${war.name} talks (mediated by ${p.name})`, parties: [d], proposer: a, terms: { mediator: p.id } },
     actions: [{ type: "relation", from: a, to: p.id, delta: 3 }, { type: "relation", from: d, to: p.id, delta: 3 }, { type: "credibility", country: p.id, delta: 3 }] });
+}
+
+function treasury(c: Ctx): R {
+  const f = fiscalRoom(c.w as WorldState, c.p.id);
+  const budget = has(c, /\bbudget\b/);
+  return base(c, "treasury", { verdict: "executed", feasibility: 100, interpretation: budget ? "Open the yearly budget." : "Report on public finances.",
+    narrative: `Fiscal room is ${f.score}/100 (${LEVEL_LABEL[f.level].toLowerCase()}): ${f.reasons.join("; ").toLowerCase()}.${budget ? " The yearly budget is open – set taxes and spending and put it to parliament." : ""}`,
+    advisors: [{ role: "Finance Ministry", view: f.level === "healthy" ? "We can afford our plans." : f.level === "broke" ? "We are out of money. Without savings, markets will stop lending to us." : "Every new expense now costs more. Prioritize." }],
+    open: budget ? "budget" : "treasury" });
 }
 
 function military(c: Ctx): R {

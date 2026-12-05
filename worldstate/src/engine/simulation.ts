@@ -1,4 +1,6 @@
 /** Spelmotorns tidssteg. Allt tidsberoende sker här och bara när tiden går. */
+import { monthlyForeignDebt, monthlyHistory } from "./history";
+import { checkCampaign, monthlyProtests } from "./domestic";
 import { playerWarAny, wavering } from "./coalition";
 import { leaveWar } from "./war";
 import { processArmies } from "./armies";
@@ -31,6 +33,8 @@ export interface TickReport {
   headline: NewsItem | null;
   /** Ny stor försörjningskris: spelaren måste välja (pausar alltid). */
   crisis: Crisis | null;
+  /** Ny valrörelse eller protest för spelaren (pausar). */
+  domestic: "campaign" | "protest" | null;
   /** Ny skuldkris för spelaren (pausar alltid). */
   debtCrisis: DebtCrisis | null;
   /** Sant om något bör pausa spelet enligt inställningarna. */
@@ -44,9 +48,13 @@ export function advanceDay(w: WorldState): TickReport {
   const scheduled = processScheduled(w);
   const negotiations = processNegotiations(w);
   let debtCrisis: DebtCrisis | null = null;
+  let domestic: TickReport["domestic"] = null;
   if (dayOfMonth(w.date) === 1) {
     monthlyEconomy(w);
     debtCrisis = monthlyTreasury(w) ?? null;
+    if (monthlyProtests(w)) domestic = "protest";
+    monthlyForeignDebt(w);
+    monthlyHistory(w);
     const pw = playerWarAny(w);
     const quitter = pw ? wavering(w, pw) : null;
     if (pw && quitter) leaveWar(w, pw, quitter);
@@ -65,6 +73,7 @@ export function advanceDay(w: WorldState): TickReport {
   processWars(w);
   dailyWorldEvents(w);
   const crisis = processCrises(w);
+  if (checkCampaign(w)) domestic = "campaign";
   yearInReview(w);
   processDilemmas(w);
   const dilemmas = w.dilemmas.filter((d) => d.status === "open" && !openBefore.has(d.id));
@@ -76,12 +85,12 @@ export function advanceDay(w: WorldState): TickReport {
   // Strider, beslut och förhandlingar pausar inte – spelaren pausar själv.
   const ours = (n: { countries: string[] }) => n.countries.includes(w.playerId);
   const alerts = threshold > 0 ? breaking.filter(ours) : [];
-  const shouldPause = !!crisis || !!debtCrisis || alerts.length > 0 || (threshold === 2 && news.some((n) => n.importance >= 3 && ours(n) && n.category !== "conflict"));
+  const shouldPause = !!crisis || !!debtCrisis || !!domestic || alerts.length > 0 || (threshold === 2 && news.some((n) => n.importance >= 3 && ours(n) && n.category !== "conflict"));
   let headline: NewsItem | null = null;
   const world = breaking.filter((n) => !ours(n));
   if (world.length && (!w.lastHeadline || daysBetween(w.lastHeadline, w.date) >= HEADLINE_GAP)) {
     headline = world.find((n) => n.category === "conflict" || n.category === "treaty") ?? world[0];
     w.lastHeadline = w.date;
   }
-  return { news, negotiations, scheduled, dilemmas, breaking: alerts, headline, crisis, debtCrisis, shouldPause };
+  return { news, negotiations, scheduled, dilemmas, breaking: alerts, headline, crisis, debtCrisis, domestic, shouldPause };
 }

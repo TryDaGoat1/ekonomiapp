@@ -11,7 +11,7 @@ import { buildContext } from "./context";
 import { mockProvider } from "./mock/provider";
 import { DecisionResponseSchema, type AIProvider } from "./types";
 
-export interface DecisionResult { messages: ChatMessage[]; open?: "alliances" }
+export interface DecisionResult { messages: ChatMessage[]; open?: "alliances" | "treasury" | "budget" | "peace" }
 
 let provider: AIProvider = mockProvider;
 export const setProvider = (p: AIProvider) => { provider = p; };

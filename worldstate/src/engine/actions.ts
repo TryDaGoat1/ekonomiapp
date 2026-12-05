@@ -8,6 +8,7 @@ import { castVote, startVote } from "./alliances";
 import { chooseCrisis } from "./crises";
 import { setSupplyLine, type Resource } from "./supply";
 import { requestOperation, supportAlly } from "./coalition";
+import { campaignAction, respondProtest } from "./domestic";
 import { acceptCounter, leaveConference, openConference, proposePeace, setDraft } from "./peace";
 import { applyMeasure, defaultOnDebt, loanTalk, proposeBudget, spendRaw } from "./treasury";
 import { parseOffer, talk } from "./talks";
@@ -73,6 +74,8 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("peace_propose") }),
     z.object({ type: z.literal("coalition_op"), ally: Id, kind: z.enum(["attack", "defend"]), province: z.string() }),
     z.object({ type: z.literal("ally_support"), ally: Id }),
+    z.object({ type: z.literal("campaign"), issues: z.array(z.string()).max(2).optional(), rally: z.string().optional(), answer: z.object({ q: z.number().int(), a: z.number().int() }).optional() }),
+    z.object({ type: z.literal("protest_respond"), protest: z.string(), response: z.enum(["talk", "concede", "police", "ignore"]) }),
     z.object({ type: z.literal("peace_accept_counter") }),
     z.object({ type: z.literal("peace_leave") }),
     z.object({ type: z.literal("spy_op"), from: Id, to: Id, op: z.enum(["intel", "sabotage", "unrest", "propaganda", "steal_tech", "cyber"]) }),
@@ -128,6 +131,8 @@ export type EngineAction =
   | { type: "peace_propose" }
   | { type: "coalition_op"; ally: string; kind: "attack" | "defend"; province: string }
   | { type: "ally_support"; ally: string }
+  | { type: "campaign"; issues?: string[]; rally?: string; answer?: { q: number; a: number } }
+  | { type: "protest_respond"; protest: string; response: "talk" | "concede" | "police" | "ignore" }
   | { type: "peace_accept_counter" }
   | { type: "peace_leave" }
   | { type: "spy_op"; from: string; to: string; op: "intel" | "sabotage" | "unrest" | "propaganda" | "steal_tech" | "cyber" }
@@ -316,6 +321,8 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
     case "peace_draft": { const r = setDraft(w, a); return r.ok ? { ok: true, effect: "Draft updated" } : fail(r.error!); }
     case "coalition_op": return requestOperation(w, a.ally, a.kind, a.province);
     case "ally_support": return supportAlly(w, a.ally);
+    case "campaign": { const r = campaignAction(w, a); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "protest_respond": { const r = respondProtest(w, a.protest, a.response); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "peace_propose": { const r = proposePeace(w); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "peace_accept_counter": { const r = acceptCounter(w); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "peace_leave": { const r = leaveConference(w); return { ok: true, effect: r.effect ?? "" }; }

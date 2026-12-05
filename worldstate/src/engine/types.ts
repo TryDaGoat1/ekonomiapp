@@ -291,6 +291,14 @@ export interface WorldState {
   conference?: import("./peace").Conference;
   /** Allierade som fått stöd av spelaren → datum då stödet slutar verka. */
   allyBoost?: Record<CountryId, ISODate>;
+  /** Spelarens valrörelse och protester (se domestic.ts). */
+  campaign?: import("./domestic").Campaign;
+  rallyDate?: ISODate;
+  protests?: import("./domestic").Protest[];
+  /** Månatliga ögonblicksbilder av spelarens land. */
+  history?: import("./history").Snapshot[];
+  /** Datorstyrda länders senaste skuldkris → datum då en ny är möjlig. */
+  foreignDebt?: Record<CountryId, ISODate>;
   /** Demilitariserade provinser → datum då zonen upphör. */
   dmz?: Record<string, ISODate>;
   /** Spelarens läge vid årets början (för årskrönikan). */

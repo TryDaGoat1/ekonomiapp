@@ -6,6 +6,7 @@ import { fmtUsdBn } from "@/ui/format";
 import { Flag, Icon, IconButton, cx } from "@/ui/primitives";
 import { TreasuryButton } from "./Treasury";
 import { HomeButton } from "./HomeAffairs";
+import { TradeButton } from "./Trade";
 
 const SPEEDS: Speed[] = [0.5, 1, 2, 5, 10];
 
@@ -43,6 +44,7 @@ export default function TopBar() {
         </div>
       </div>
       <HomeButton />
+      <TradeButton />
       <TreasuryButton />
       <dl className="hidden items-center gap-5 xl:flex">
         <Kpi k="GDP" v={fmtUsdBn(s.gdp)} />

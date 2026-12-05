@@ -11,6 +11,7 @@ const ICONS: Record<string, string> = {
   globe: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z",
   bank: "M12 4l8 5H4zM5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18",
   home: "M4 11l8-7 8 7v9H4zM10 20v-5h4v5",
+  trade: "M4 8h14l-3-3M20 16H6l3 3",
   chat: "M4 5h16v11H9l-5 4z", news: "M5 5h11v14H5zM16 9h3v8a2 2 0 01-2 2M8 9h5M8 12h5M8 15h3", flag: "M5 21V4M5 4h11l-2 4 2 4H5",
   send: "M4 12l16-8-6 16-2-7z", save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6", search: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4",
 };

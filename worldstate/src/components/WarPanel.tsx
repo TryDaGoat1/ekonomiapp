@@ -4,7 +4,7 @@ import { useState } from "react";
 import { playerAlliances } from "@/engine/alliances";
 import { armyDays, frontProvinces, isIntel, placeName } from "@/engine/armies";
 import { battlesFor } from "@/engine/combat";
-import { MAX_NEW_ARMIES_PER_YEAR, mobilizeView, peaceView, recruitView, spyView, strikeView, usage, type Terms } from "@/engine/costs";
+import { mobilizeView, peaceView, spyView, strikeView, usage, type Terms } from "@/engine/costs";
 import ConfirmAction, { type PendingAction } from "./ConfirmAction";
 import Coalition from "./Coalition";
 import { OpenConference } from "./PeaceConference";
@@ -128,7 +128,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
           ))}
         </ul>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          <Button className="!py-1 text-xs" onClick={() => confirm(recruitView(w, p), "Raise a new army", { type: "army_recruit", country: p }, "Raise army")}>Raise new army ({recruits}/{MAX_NEW_ARMIES_PER_YEAR} this year)</Button>
+          <Button className="!py-1 text-xs" onClick={() => useGame.setState({ recruit: true, paused: true })}>Raise new army{recruits ? ` (${recruits} this year)` : ""}</Button>
           <Button className="!py-1 text-xs" onClick={() => confirm(mobilizeView(w, p), "Mobilize the reserves", { type: "mobilize", country: p }, "Mobilize")}>Mobilize reserves</Button>
         </div>
       </div>

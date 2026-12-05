@@ -78,6 +78,10 @@ interface GameStore {
   crisisPrompt: string | null;
   /** Statskassans fönster och flik. */
   treasury: "overview" | "budget" | "debt" | null;
+  /** Fönstret för att sätta upp en ny armé. */
+  recruit: boolean;
+  /** Handelsfönstret: vald vara (eller null för översikten); null = stängt. */
+  tradeView: { good: import("@/engine/trade").TradeGood | null; tab: "market" | "contracts" } | null;
   /** Fredskonferensen är öppen på kartan, och vilket verktyg som används vid klick. */
   peaceOpen: boolean;
   peaceTool: "border" | "dmz";
@@ -126,13 +130,13 @@ export const useGame = create<GameStore>((set, get) => ({
       `Welcome to the cabinet room. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
       `stability ${Math.round(c.stats.stability)}/100 and approval ${Math.round(c.stats.approval)}. Time is paused. Ask for a briefing or give your first order.`,
       meta: { speaker: "Chief of Staff", choices: [{ label: "Situation briefing", command: "What is our situation?" }] } });
-    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
+    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, recruit: false, tradeView: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
     void get().saveGame("Autosave", true);
   },
   async loadGame(slot) {
     const w = await storage.load(slot).catch(() => null);
     if (!w) return false;
-    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
+    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, recruit: false, tradeView: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
     return true;
   },
   async saveGame(name, auto = false) {
@@ -205,13 +209,15 @@ export const useGame = create<GameStore>((set, get) => ({
       if (r.open === "alliances") set({ advisorTab: r.open });
       else if (r.open === "treasury" || r.open === "budget") set({ treasury: r.open === "budget" ? "budget" : "overview", paused: true });
       else if (r.open === "peace") set({ peaceOpen: true, paused: true });
+      else if (r.open === "trade") set({ tradeView: { good: (r.good as import("@/engine/trade").TradeGood | undefined) ?? null, tab: "market" }, paused: true });
+      else if (r.open === "recruit") set({ recruit: true, paused: true });
     } finally {
       set({ busy: false, rev: get().rev + 1 });
     }
   },
   setMenuOpen: (menuOpen) => set({ menuOpen, paused: menuOpen ? true : get().paused }),
   bump: () => set({ rev: get().rev + 1 }),
-  crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, peaceTool: "border", coalitionPick: null, notice: null, home: null,
+  crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, recruit: false, tradeView: null, peaceOpen: false, peaceTool: "border", coalitionPick: null, notice: null, home: null,
   perform(actions) {
     const w = get().world;
     if (!w) return { effects: [], errors: ["No game"] };

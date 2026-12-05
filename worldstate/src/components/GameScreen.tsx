@@ -13,6 +13,8 @@ import { SpendToast, Treasury } from "./Treasury";
 import { PeaceConference, togglePeaceProvince } from "./PeaceConference";
 import { peaceMapData } from "@/map/peaceMap";
 import HomeAffairs, { Intro, Notice } from "./HomeAffairs";
+import Recruit from "./Recruit";
+import Trade from "./Trade";
 import { crisisMapData } from "@/map/crisisMap";
 import { loadSettings } from "./SettingsForm";
 import DilemmaModal from "./DilemmaModal";
@@ -146,8 +148,10 @@ export default function GameScreen() {
       <CrisisPrompt />
       <NegotiationChat />
       <BreakingNews />
-      {!side && !g.crisisPrompt && !g.treasury && !g.home && <DilemmaModal />}
+      {!side && !g.crisisPrompt && !g.treasury && !g.home && !g.recruit && !g.tradeView && <DilemmaModal />}
       <HomeAffairs />
+      <Recruit />
+      <Trade />
       <Intro />
       <Treasury />
       <ArmyModal />

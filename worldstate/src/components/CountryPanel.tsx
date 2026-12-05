@@ -11,6 +11,7 @@ import { fmtStat, fmtUsdBn, govLabel } from "@/ui/format";
 import { Badge, Button, Flag, Meter, PanelHeader, Tabs, cx } from "@/ui/primitives";
 import { profileOf } from "./CountrySelect";
 import WarStatus from "./WarStatus";
+import { arsenalOf, doctrine } from "@/engine/forces";
 
 import { allMovements, parentOf } from "@/engine/separatism";
 
@@ -101,6 +102,15 @@ export default function CountryPanel({ onCollapse, collapseIcon }: { onCollapse?
                 );
               })}
             </ul>
+            {c.id === w.playerId && (
+              <div className="mt-2">
+                <p className="mb-1.5 text-[11px] text-ink-2">{doctrine(w, c.id).summary}.{arsenalOf(w, c.id) ? ` Arsenal: ${Math.round(arsenalOf(w, c.id))}k sets of imported equipment.` : ""}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button className="!py-1 text-xs" onClick={() => useGame.setState({ recruit: true, paused: true })}>Raise new army</Button>
+                  <Button variant="ghost" className="!py-1 text-xs" onClick={() => useGame.setState({ tradeView: { good: "weapons", tab: "market" }, paused: true })}>Arms trade</Button>
+                </div>
+              </div>
+            )}
             {c.id === w.playerId && <p className="mt-1.5 text-[11px] text-ink-3">Click an army – or its flag on the map – to rename it or give orders. You can also tell the advisor, e.g. "Move Army 1 to the capital".</p>}
           </div>
         )}

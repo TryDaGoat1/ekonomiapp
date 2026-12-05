@@ -1,5 +1,17 @@
 # Status
 
+## Testat och fungerar (0.11)
+- 140 enhetstester gröna (nytt: ländernas förutsättningar, namn/storlek/utrustning styr pris och armé, vapenlager
+  krävs för utrustning över egen nivå, inget årstak men stigande kostnad, relationer sjunker globalt; handel:
+  utbud och köpare, snabbförsäljning ger månadsintäkt, förhandling i fri text med motbud, betalning i utrustning,
+  brutet avtal; rådgivaren öppnar handeln).
+- Webbläsartest 1280 px och 390 px gröna (nytt: handelsavtal tecknas, rekryteringsfönstret visar priset och
+  utrustningsvalet ändrar det).
+- Manuellt: Saudiarabien säljer olja till Kina (direkt) och Tyskland (förhandling med motbud), Nigeria sätter upp
+  89 000 soldater med enkel utrustning, Sverige en liten armé; mobil och dator.
+- Inte testat: datorstyrda länder handlar inte med varandra eller med spelaren på eget initiativ; spelaren kan
+  inte köpa varor direkt (bara få utrustning/råvaror som betalning). Priserna behöver speltestas.
+
 ## Testat och fungerar (0.10)
 - 132 enhetstester gröna (nytt: fredsbedömning, motbud, undertecknad fred flyttar provinser och ger vapenvila,
   zoner stoppar arméer, separatfred; allierades engagemang, operationer och stöd; valrörelse, debatt och

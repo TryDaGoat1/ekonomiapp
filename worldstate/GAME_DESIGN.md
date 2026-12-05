@@ -90,5 +90,11 @@ engagemang; förfrågningar sliter, stöd höjer, för lågt engagemang leder ti
 valrörelse 90 dagar före val med teman, möten och debatt; protester som växer, sprids och besvaras.
 Historik och andra länders skuldkriser i `history.ts`.
 
+## Arméer och handel
+Varje land har förutsättningar (`forces.ts`): hur stora arméer befolkningen räcker till och hur modern utrustning
+industrin klarar. Spelaren väljer namn, storlek och utrustning; inget årstak men stigande kostnad och motstånd.
+Handel (`trade.ts`): exportkapacitet per vara, köpare med behov och betalningsvilja, direktförsäljning eller
+förhandling (chatt + reglage). Betalning i pengar eller motprestationer; importerad utrustning hamnar i vapenlagret.
+
 ## Ingen spelifiering
 Inga poäng, nivåer eller belöningar – bara konsekvenser i världen.

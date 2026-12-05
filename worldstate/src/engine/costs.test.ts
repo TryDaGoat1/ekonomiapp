@@ -7,7 +7,7 @@ import { advanceDay } from "./simulation";
 import { runDecision } from "@/ai/service";
 
 describe("kostnader för militära beslut", () => {
-  test("högst två nya arméer per år, och den andra kostar mer", () => {
+  test("inget årstak, men varje ny armé kostar mer", () => {
     const w = createWorld("UKR", 1);
     const before = w.armies.filter((a) => a.owner === "UKR").length;
     const t1 = recruitTerms(w, "UKR");
@@ -18,10 +18,11 @@ describe("kostnader för militära beslut", () => {
     expect(t2.approval).toBeGreaterThan(t1.approval);
     expect(t2.costPct).toBeGreaterThan(t1.costPct);
     expect(applyAll(w, [{ type: "army_recruit", country: "UKR" }]).errors).toEqual([]);
-    const third = applyAll(w, [{ type: "army_recruit", country: "UKR" }]);
-    expect(third.errors.length).toBe(1);
-    expect(recruitView(w, "UKR").blocked).toMatch(/already raised 2/);
-    expect(w.armies.filter((a) => a.owner === "UKR").length).toBe(before + 2);
+    const t3 = recruitTerms(w, "UKR");
+    expect(t3.costPct).toBeGreaterThan(t2.costPct);
+    expect(applyAll(w, [{ type: "army_recruit", country: "UKR" }]).errors).toEqual([]);
+    expect(recruitView(w, "UKR").warning).toMatch(/Army number 4/);
+    expect(w.armies.filter((a) => a.owner === "UKR").length).toBe(before + 3);
   });
 
   test("flyganfall: efter fem i månaden verkar de sämre och tömmer förråden", () => {

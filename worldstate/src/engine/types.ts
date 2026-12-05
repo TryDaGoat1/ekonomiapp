@@ -279,6 +279,12 @@ export interface WorldState {
   supply?: Partial<Record<import("./supply").Resource, import("./supply").SupplyLine[]>>;
   /** Leveransavtal "resurs:land" från förhandlingar. */
   deals?: Record<string, import("./supply").SupplyDeal>;
+  /** Importerad modern utrustning i lager, tusental soldaters uppsättningar (se forces.ts). */
+  arsenal?: Record<CountryId, number>;
+  /** Handelsavtal där spelaren säljer (se trade.ts). */
+  contracts?: import("./trade").Contract[];
+  /** Pågående handelsförhandling och köpare som tackat nej nyligen. */
+  trade?: { talk?: import("./trade").TradeTalk; cooldown?: Record<CountryId, ISODate> };
   /** Stora försörjningskriser (se crises.ts). */
   crises?: import("./crises").Crisis[];
   /** Statskassan (se treasury.ts): spelarens kostnadslogg, skuld vid start, årsbudget och skuldkris. */

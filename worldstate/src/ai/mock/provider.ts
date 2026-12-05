@@ -19,6 +19,7 @@ import { airStrike, armyOrder as armyOrderIntent, peaceTerms, regionIndependence
 import { findArmy } from "@/engine/armies";
 import { mobilizeTerms, mobilizeView } from "@/engine/costs";
 import { LEVEL_LABEL, fiscalRoom } from "@/engine/treasury";
+import { GOOD_LABEL, buyers, supplyOf, type TradeGood } from "@/engine/trade";
 import { aidRequest, intelRequest, wantsAid, wantsIntel } from "./aid";
 import { allMovements } from "@/engine/separatism";
 import { parentOf } from "@/engine/separatism";
@@ -29,6 +30,7 @@ const ALLY_REF = /\b(our|my|the) (alliance|pact|bloc|coalition|defen[cs]e (pact|
 const INTENTS: { re: RegExp; fn: (c: Ctx) => R }[] = [
   { re: /\b(create|form|found|start|establish|launch|set up|make)\b.{0,30}\b(alliance|pact|bloc|coalition|organi[sz]ation|union)\b.{0,80}\b(called|named)\b|\b(new|own) (defen[cs]e |military |economic |political )?(alliance|bloc|coalition)\b/, fn: allianceCreate },
   { re: /^(?!.*\b(military|defen[cs]e|army|armed forces)\b).*\b(budget|treasury|finances|fiscal|deficit|public debt|our debt|bailout)\b/, fn: treasury },
+  { re: /\b(sell|export|exports)\b|\b(trade|export) (market|window|contracts?)\b|\bopen (the )?trade\b/, fn: sell },
   { re: /^(what|how|who|why|should|status|brief|advise|advice|recommend|summar|tell me|show me)|\?\s*$/, fn: briefing },
   { re: /\b(offensive|defensive)\b/, fn: stance },
   { re: /\bmobilize\b/, fn: mobilize },
@@ -268,6 +270,30 @@ function peace(c: Ctx): R {
     narrative: `${nm(c, a)} and ${nm(c, d)} accepted ${p.name}'s offer to host talks. Success depends on both governments' calculations.`,
     negotiation: { kind: "peace", title: `${war.name} talks (mediated by ${p.name})`, parties: [d], proposer: a, terms: { mediator: p.id } },
     actions: [{ type: "relation", from: a, to: p.id, delta: 3 }, { type: "relation", from: d, to: p.id, delta: 3 }, { type: "credibility", country: p.id, delta: 3 }] });
+}
+
+const GOOD_WORDS: [RegExp, TradeGood][] = [
+  [/\b(weapons?|arms|equipment|tanks|missiles|military (equipment|hardware))\b/, "weapons"], [/\boil\b/, "oil"], [/\b(natural )?gas\b|\blng\b/, "gas"],
+  [/\b(grain|wheat|food)\b/, "grain"], [/\b(chips|semiconductors?)\b/, "chips"], [/\b(minerals?|metals?|copper|iron|cobalt|lithium)\b/, "minerals"], [/\b(goods|machinery|cars|products)\b/, "goods"],
+];
+function sell(c: Ctx): R {
+  const w = c.w as WorldState;
+  const good = GOOD_WORDS.find(([re]) => re.test(c.low))?.[1];
+  const supply = supplyOf(w);
+  if (good && !supply.some((x) => x.good === good)) return base(c, "trade_sell", { verdict: "rejected", feasibility: 0, interpretation: `Sell ${GOOD_LABEL[good].toLowerCase()}.`, open: "trade",
+    narrative: `We do not produce ${GOOD_LABEL[good].toLowerCase()} for export. What we can sell: ${supply.map((x) => GOOD_LABEL[x.good].toLowerCase()).join(", ") || "very little"}.` });
+  const t = c.t[0];
+  if (good && t) {
+    const b = buyers(w, good).find((x) => x.id === t.id);
+    if (!b) return base(c, "trade_sell", { verdict: "rejected", feasibility: 0, interpretation: `Sell ${GOOD_LABEL[good].toLowerCase()} to ${t.name}.`, open: "trade", good,
+      narrative: `${t.name} has no need for our ${GOOD_LABEL[good].toLowerCase()}. The trade window shows who is buying.` });
+    if (b.blocked) return base(c, "trade_sell", { verdict: "rejected", feasibility: 0, interpretation: `Sell ${GOOD_LABEL[good].toLowerCase()} to ${t.name}.`, open: "trade", good, narrative: `${t.name}: ${b.blocked.toLowerCase()}.` });
+    return base(c, "trade_sell", { verdict: "executed", feasibility: 85, interpretation: `Open trade talks with ${t.name} on ${GOOD_LABEL[good].toLowerCase()}.`, open: "trade", good,
+      narrative: `${t.name} needs about $${b.demand} bn of ${GOOD_LABEL[good].toLowerCase()} a year and would likely pay around ${b.price >= 0 ? "+" : ""}${b.price}% versus the world price. The talks are open – set the terms or write your offer.`,
+      actions: [{ type: "trade_open", buyer: t.id, good }] });
+  }
+  return base(c, "trade_sell", { verdict: "briefing", feasibility: 0, interpretation: "Open the trade market.", open: "trade", ...(good ? { good } : {}),
+    narrative: supply.length ? `We can sell ${supply.map((x) => `${GOOD_LABEL[x.good].toLowerCase()} (up to $${x.free} bn a year)`).join(", ")}. The trade window lists buyers and prices.` : "We have little to export. The trade window shows what is possible." });
 }
 
 function treasury(c: Ctx): R {

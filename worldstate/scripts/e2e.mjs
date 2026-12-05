@@ -28,6 +28,13 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   await page.getByTestId("home-button").click();
   ok(await page.getByTestId("home-affairs").isVisible(), `${vp.name}: home affairs opens`);
   await page.getByLabel("Close home affairs").click();
+  // Handel: Sverige säljer industrivaror direkt till en köpare.
+  await page.getByTestId("trade-button").click();
+  await page.getByTestId("good-goods").click();
+  await page.getByTestId("buyers").getByRole("button", { name: /Sell now/ }).first().click();
+  await page.getByRole("tab", { name: /Contracts/ }).click();
+  ok(/Industrial goods to/.test(await page.getByTestId("contracts").textContent()), `${vp.name}: trade contract signed`);
+  await page.getByLabel("Close trade").click();
   await page.screenshot({ path: `${SHOTS}/${vp.name}-2-game.png` });
 
   // Klicka på kartan (Norge/Tyskland-området) – ska välja ett land
@@ -106,10 +113,15 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
     // Kostsamma beslut kräver bekräftelse med följder; Avbryt gör ingenting.
     const armies0 = await panel.getByTestId("war-army").count();
     await panel.getByRole("button", { name: /^Raise new army/ }).click();
-    ok(await page.getByTestId("confirm-action").count() === 1 && /GDP/.test(await page.getByTestId("confirm-action").textContent()), `${vp.name}: raising an army asks for confirmation with costs`);
+    const rec = page.getByTestId("recruit");
+    ok(await rec.count() === 1 && /GDP/.test(await rec.textContent()), `${vp.name}: raising an army shows costs and consequences`);
+    const cost0 = await page.getByTestId("recruit-consequences").textContent();
+    await rec.getByTestId("equip-0").click();
+    ok(await page.getByTestId("recruit-consequences").textContent() !== cost0, `${vp.name}: equipment choice changes the price`);
+    await rec.getByLabel("Army name").fill("Home Guard");
     await page.waitForTimeout(300);
-    await page.screenshot({ path: `${SHOTS}/${vp.name}-12-confirm.png` });
-    await page.getByTestId("confirm-action").getByRole("button", { name: "Cancel" }).click();
+    await page.screenshot({ path: `${SHOTS}/${vp.name}-12-recruit.png` });
+    await rec.getByRole("button", { name: "Cancel" }).click();
     await panel.getByRole("button", { name: /^Air strike/ }).click();
     ok(/Are you sure/.test(await page.getByTestId("confirm-action").textContent()), `${vp.name}: air strike asks "are you sure"`);
     await page.getByTestId("confirm-action").getByRole("button", { name: "Cancel" }).click();

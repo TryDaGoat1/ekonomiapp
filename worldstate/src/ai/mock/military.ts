@@ -53,7 +53,7 @@ export function armyOrder(c: Ctx): R | null {
     let size = m ? parseFloat(m[1].replace(/[\s,]/g, "")) : undefined;
     if (size && !m![2] && size >= 1000) size /= 1000;
     const place = findPlace(W(c), raw);
-    return costly(c, "army_recruit", recruitView(W(c), c.p.id), { feasibility: 90, interpretation: `Raise a new army${size ? ` of ${Math.round(size)}k` : ""}.`,
+    return costly(c, "army_recruit", recruitView(W(c), c.p.id, size ? { size } : {}), { feasibility: 90, interpretation: `Raise a new army${size ? ` of ${Math.round(size)}k` : ""}.`,
       narrative: `Conscription offices are open. New units have little experience at first and gain it in the field.`,
       actions: [{ type: "army_recruit", country: c.p.id, ...(size ? { size } : {}), ...(place && W(c).provinceOwner[place] === c.p.id ? { at: place } : {}) }] });
   }

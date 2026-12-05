@@ -9,6 +9,7 @@ import { capitalProvince, PROVINCE, transferProvinces } from "./provinces";
 import { getRelation, isAtWar } from "./relations";
 import { mobilizeTerms, peaceTermsPenalty, recordUsage, recruitTerms, spyTerms, strikeTerms } from "./costs";
 import { BORDERS } from "./scenario";
+import { EQUIP, addArsenal, type EquipLevel } from "./forces";
 import { chance, nextRandom } from "./rng";
 import { endWar, sideOf, warScore } from "./war";
 import { allMovements, parentOf } from "./separatism";
@@ -174,26 +175,33 @@ export function armyOrder(w: WorldState, a: { army: string; stance?: Army["stanc
 
 export function armyMove(w: WorldState, armyId: string, to: string): ApplyResult { return orderMove(w, armyId, to); }
 
-export function armyRecruit(w: WorldState, country: CountryId, sizeK?: number, at?: string): ApplyResult {
+export function armyRecruit(w: WorldState, country: CountryId, sizeK?: number, at?: string, level?: EquipLevel, name?: string): ApplyResult {
   const c = w.countries[country];
   if (!c?.alive) return { ok: false, error: "Unknown country" };
   const loc = at && w.provinceOwner[at] === country && !w.occupied[at] ? at : capitalProvince(w, country);
   if (!loc || w.occupied[loc]) return { ok: false, error: "No free territory to raise an army" };
-  const t = recruitTerms(w, country);
+  const t = recruitTerms(w, country, { size: sizeK, level });
   if (t.blocked) return { ok: false, error: t.blocked };
-  const size = Math.min(sizeK ?? t.size, t.size);
-  const a = createArmy(w, country, size, loc);
-  a.experience = 0; a.morale = 55 - t.fiscal.morale; a.training = Math.max(8, (a.training ?? 50) - 15 - t.fiscal.training);
-  // Sämre utrustning när kassan är tom (negativ vapenhjälp drar ned utrustningsvärdet).
-  if (t.fiscal.troops < 1) a.aid = -Math.round((1 - t.fiscal.troops) * 20);
+  const clean = name?.trim();
+  if (clean && w.armies.some((x) => x.owner === country && x.name.toLowerCase() === clean.toLowerCase())) return { ok: false, error: `We already have an army called ${clean}` };
+  const a = createArmy(w, country, t.size, loc, clean || undefined);
+  const e = EQUIP[t.level];
+  a.experience = 0; a.morale = 55 - t.fiscal.morale + (t.level - 2) * 3;
+  a.training = Math.max(8, (a.training ?? 50) - 15 - t.fiscal.training + e.training);
+  // Utrustningsnivån (och tom kassa) styr utrustningsvärdet i strid.
+  a.aid = e.aid - (t.fiscal.troops < 1 ? Math.round((1 - t.fiscal.troops) * 20) : 0);
+  if (t.fromStock) addArsenal(w, country, -t.fromStock);
   recordUsage(w, country, "recruit");
+  const others = t.world ? Object.values(w.countries).filter((x) => x.alive && x.id !== country && !(BORDERS[country] ?? []).includes(x.id)) : [];
   applyAll(w, [
     { type: "spend", country, pct: t.costPct, label: `Raising ${a.name}` },
     { type: "stat", country, stat: "gdpGrowth", delta: -t.growth }, { type: "stat", country, stat: "approval", delta: -t.approval },
     { type: "stat", country, stat: "stability", delta: -t.stability }, { type: "stat", country, stat: "readiness", delta: -1 },
     ...(t.neighbors ? (BORDERS[country] ?? []).filter((n) => w.countries[n]?.alive).map((n): EngineAction => ({ type: "relation", from: n, to: country, delta: -t.neighbors })) : []),
+    ...others.map((x): EngineAction => ({ type: "relation", from: x.id, to: country, delta: -t.world, lasting: 0.3 })),
   ]);
-  return { ok: true, effect: `${a.name} raised at ${placeName(loc)}: ${Math.round(size)}k untrained recruits. ${t.fiscal.troops < 1 ? ` (the treasury could only pay for ${Math.round(t.fiscal.troops * 100)}% of a full army)` : ""}. Cost ${Math.round(t.costPct * 10) / 10}% of GDP; approval −${Math.round(t.approval * 10) / 10}` };
+  if (t.n >= 2 && !isAtWar(w, country)) addNews(w, { headline: `${c.name} raises yet another army`, body: `${c.name} has formed ${t.n + 1} new armies in a year. Governments around the world voice concern over the build-up.`, countries: [country], category: "conflict", importance: 2 });
+  return { ok: true, effect: `${a.name} raised at ${placeName(loc)}: ${Math.round(t.size)}k recruits with ${e.label.toLowerCase()} equipment.${t.fiscal.troops < 1 ? ` The treasury could only pay for ${Math.round(t.fiscal.troops * 100)}% of a full army.` : ""} Cost $${Math.round(t.costBn * 10) / 10} bn; approval −${Math.round(t.approval * 10) / 10}` };
 }
 
 export function armyMerge(w: WorldState, armyId: string, intoId: string): ApplyResult {

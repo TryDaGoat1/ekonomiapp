@@ -11,7 +11,7 @@ import { buildContext } from "./context";
 import { mockProvider } from "./mock/provider";
 import { DecisionResponseSchema, type AIProvider } from "./types";
 
-export interface DecisionResult { messages: ChatMessage[]; open?: "alliances" | "treasury" | "budget" | "peace" }
+export interface DecisionResult { messages: ChatMessage[]; open?: "alliances" | "treasury" | "budget" | "peace" | "trade" | "recruit"; good?: string }
 
 let provider: AIProvider = mockProvider;
 export const setProvider = (p: AIProvider) => { provider = p; };
@@ -128,7 +128,7 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
     risks: r.risks, advisors: r.advisors, effects: [...effects, ...errors.map((e) => `Rejected by engine: ${e}`)], choices: r.choices,
   }));
   for (const re of r.reactions ?? []) if (w.countries[re.country]) out.push(msg(w, "foreign", re.text, { speaker: w.countries[re.country].name }));
-  return { ...finish(w, out, r.interpretation), open: r.open };
+  return { ...finish(w, out, r.interpretation), open: r.open, good: r.good };
 }
 
 function finish(w: WorldState, out: ChatMessage[], interpretation?: string): DecisionResult {

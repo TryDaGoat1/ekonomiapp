@@ -1,5 +1,24 @@
 # Ändringslogg
 
+## 0.11.0 – 2026-12-05
+- **Arméer kan alltid sättas upp.** Taket på två per år är borta. I stället kostar varje ny armé inom tolv
+  månader 35 % mer och väcker mer motstånd: stödet och stabiliteten sjunker mer, grannarna blir oroliga och i
+  fredstid sjunker relationen till alla länder. Fler än två på ett år ger en världsnyhet. Arbetskraften kan ta slut.
+- **Anpassa armén**: namn, antal soldater och utrustning (gevär och lastbilar, enkel, standard, modern). Valen styr
+  priset och hur armén klarar sig i strid. Kostnad och följder visas direkt.
+- **Olika förutsättningar per land**: folkrika och fattigare länder (Nigeria, Pakistan, Indien, Ryssland) kan sätta
+  upp mycket stora men sämre utrustade arméer och soldaterna kostar lite; rika högteknologiska länder (Sverige,
+  Israel, USA) små men moderna. Länder med egen vapenindustri får billigare utrustning. Modern utrustning över den
+  egna nivån kräver importerad utrustning ur **vapenlagret**.
+- **Handel** (ny knapp i toppraden): sälj olja, gas, spannmål, halvledare, metaller och mineraler, industrivaror
+  och militär utrustning. Marknaden visar köpare med behov och ungefärligt pris. Sälj direkt eller förhandla i chatt
+  (fri text på svenska eller engelska) och med reglage för volym, pris, längd och betalning. Motbud som i krisrummet;
+  efter fyra rundor eller ett orimligt bud bryter köparen.
+- **Betalning**: pengar till statskassan eller motprestationer – deras militära utrustning (till vapenlagret),
+  teknik, politiskt stöd, hävda sanktioner eller deras råvaror (lägre inflation). Vapen till ett land i krig gör
+  dess fiender arga. Avtal löper i 1–10 år, upphör vid krig och sanktioner och kan brytas (kostar förtroende).
+- Rådgivaren förstår "Sell oil to India", "Sälj vapen" och öppnar handeln.
+
 ## 0.10.0 – 2026-12-05
 - **Fredskonferens med gränsdragning på kartan.** Öppnas från krigsfliken, med eller utan medlare (neutrala länder
   med goda relationer till båda sidor). Kartan zoomar in på de provinser som kan förhandlas; spelaren klickar för

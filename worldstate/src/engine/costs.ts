@@ -5,6 +5,7 @@
  */
 import { addDays, daysBetween } from "./date";
 import { troopTarget } from "./armies";
+import { EQUIP, arsenalOf, doctrine, type EquipLevel } from "./forces";
 import { isAtWar } from "./relations";
 import { sideOf } from "./war";
 import { LEVEL_LABEL, fiscalFactors } from "./treasury";
@@ -43,50 +44,69 @@ function fiscalLines(f: ReturnType<typeof fiscalFactors>, full?: number, size?: 
   if (full && size && size < full) out.push({ text: `Only ${Math.round(size)}k instead of ${Math.round(full)}k troops, with poor training and equipment – we cannot afford more`, tone: "bad" });
   return out;
 }
-const defending = (w: WorldState, c: CountryId) => w.wars.some((x) => x.defenders.includes(c));
+const defendingNow = (w: WorldState, c: CountryId) => w.wars.some((x) => x.defenders.includes(c));
 
 // ---------- Ny armé ----------
 
-export const MAX_NEW_ARMIES_PER_YEAR = 2;
+export interface RecruitOptions { size?: number; level?: EquipLevel; name?: string }
 
-export function recruitTerms(w: WorldState, country: CountryId) {
+/**
+ * Kostnad och följder för en ny armé med valt antal soldater och utrustning. Inget tak per år, men varje
+ * armé inom tolv månader kostar mer och väcker mer motstånd hemma och utomlands. Arbetskraften kan ta slut.
+ */
+export function recruitTerms(w: WorldState, country: CountryId, opt: RecruitOptions = {}) {
   const c = w.countries[country];
   const n = usage(w, country, "recruit", 365);
   const troops = (w.armies ?? []).filter((a) => a.owner === country).reduce((s, a) => s + a.size, 0);
   const target = troopTarget(w, country);
   const f = fiscalFactors(w, country);
-  const full = Math.max(2, Math.min(target * 0.12, c.stats.population * 8)) * (n >= 1 ? 0.7 : 1);
-  const size = Math.max(1, full * f.troops);
-  const costPct = ((size * 0.06) / Math.max(1, c.stats.gdp)) * 100 * (1 + n * 0.8) * f.cost;
-  const growth = ((size * 1000) / Math.max(1, c.stats.population * 1e6)) * 100 * 2.5 * (1 + n);
-  const def = defending(w, country);
-  const approval = (3 + 3 * n) * (def ? 0.5 : 1);
-  const stability = 1 + 2 * n;
+  const d = doctrine(w, country);
+  const base = Math.max(2, Math.min(target * 0.12, c.stats.population * 8));
+  const full = base * d.mass;
+  const maxSize = Math.max(1, Math.round(base * 1.6 * d.mass * f.troops * 10) / 10);
+  const def = Math.max(1, full * f.troops);
+  const size = Math.max(1, Math.min(maxSize, opt.size ?? def));
+  const level: EquipLevel = opt.level ?? (Math.min(2, d.maxEquip) as EquipLevel);
+  const stock = arsenalOf(w, country);
+  // Importerad utrustning (vapenlagret) täcker modern utrustning; över egen nivå krävs den för hela armén.
+  const fromStock = level === 3 ? Math.min(size, stock) : 0;
+  const esc = 1 + n * 0.35;
+  const equipBn = (size - fromStock) * EQUIP[level].perK * d.equipCost;
+  const costBn = (size * d.wage + equipBn) * esc * f.cost;
+  const costPct = (costBn / Math.max(1, c.stats.gdp)) * 100;
+  const growth = ((size * 1000) / Math.max(1, c.stats.population * 1e6)) * 100 * 2.5 * (1 + n * 0.5);
+  const defending = defendingNow(w, country);
+  const scale = Math.sqrt(size / Math.max(1, def));
+  const approval = (3 + 2 * n) * scale * (defending ? 0.5 : 1);
+  const stability = (1 + n) * Math.min(1.5, scale);
   let blocked: string | undefined;
-  if (n >= MAX_NEW_ARMIES_PER_YEAR) {
-    const first = (w.usage?.[`${country}:recruit`] ?? []).filter((d) => daysBetween(d, w.date) < 365)[0];
-    blocked = `We have already raised ${n} new armies this year. Training camps, officers and equipment cannot absorb another before ${first ? addDays(first, 365) : "next year"}.`;
-  } else if (troops > target * 1.5) blocked = "Our manpower is exhausted – there are not enough fit, trained people left to form another army.";
-  const neighbors = def || isAtWar(w, country) ? 0 : 2;
-  return { n, size, full, costPct, growth, approval, stability, blocked, fiscal: f, neighbors };
+  if (troops + size > target * 1.6) blocked = "Our manpower is exhausted – there are not enough fit, trained people left to form another army of that size.";
+  else if (level > d.maxEquip && stock < size) blocked = `Our industry cannot make ${EQUIP[level].label.toLowerCase()} equipment. We need imported equipment for ${Math.round(size)}k soldiers in the arsenal (we have ${Math.round(stock)}k) – buy it through trade.`;
+  const war = isAtWar(w, country);
+  const neighbors = defending ? 0 : war ? 1 + n : 2 + n;
+  const world = defending ? 0 : Math.round((war ? 0.5 * n : 0.5 + 0.5 * n + (size > full * 1.2 ? 0.5 : 0)) * 10) / 10;
+  return { n, size, full, def, maxSize, level, costPct, costBn, fromStock, growth, approval, stability, blocked, fiscal: f, neighbors, world, doctrine: d };
 }
 
-export function recruitView(w: WorldState, country: CountryId): Terms {
-  const t = recruitTerms(w, country);
+export function recruitView(w: WorldState, country: CountryId, opt: RecruitOptions = {}): Terms {
+  const t = recruitTerms(w, country, opt);
+  const e = EQUIP[t.level];
   return {
     title: "Raise a new army",
-    question: `Conscript about ${Math.round(t.size)}k people into a new army?`,
+    question: `Conscript about ${Math.round(t.size)}k people into a new army with ${e.label.toLowerCase()} equipment?`,
     blocked: t.blocked,
-    warning: t.n >= 1 ? "A second army in one year: fewer volunteers, higher costs and much more public anger." : undefined,
+    warning: t.n >= 1 ? `Army number ${t.n + 1} in twelve months: ${Math.round(t.n * 35)}% higher costs and stronger reactions at home and abroad.` : undefined,
     consequences: [
-      { text: `Costs about ${r1(t.costPct)}% of GDP (budget deficit and debt rise)`, tone: "bad" },
+      { text: `Costs about $${r1(t.costBn)} bn (${t.costPct < 0.1 ? Math.round(t.costPct * 100) / 100 : r1(t.costPct)}% of GDP) – added to the debt`, tone: "bad" },
+      ...(t.fromStock ? [{ text: `${Math.round(t.fromStock)}k sets of imported equipment taken from the arsenal`, tone: "info" as const }] : []),
       { text: `Economic growth −${r1(t.growth)} points: workers leave farms and factories`, tone: "bad" },
-      { text: `Government approval −${r1(t.approval)} – conscription is unpopular${defending(w, country) ? " (less so while defending the homeland)" : ""}`, tone: "bad" },
+      { text: `Government approval −${r1(t.approval)} – conscription is unpopular${defendingNow(w, country) ? " (less so while defending the homeland)" : ""}`, tone: "bad" },
       { text: `Stability −${r1(t.stability)}`, tone: "bad" },
-      ...fiscalLines(t.fiscal, t.full, t.size),
-      ...(t.neighbors ? [{ text: `Neighbors see a build-up in peacetime: relations −${t.neighbors}`, tone: "bad" as const }] : []),
-      { text: "Recruits are untrained: low morale and no experience – weak in battle for months", tone: "warn" },
-      { text: `At most ${MAX_NEW_ARMIES_PER_YEAR} new armies per year (${t.n} raised in the last 12 months)`, tone: "info" },
+      ...fiscalLines(t.fiscal, t.full, Math.min(t.size, t.def)),
+      ...(t.neighbors ? [{ text: `Neighbors see a military build-up: relations −${t.neighbors}`, tone: "bad" as const }] : []),
+      ...(t.world ? [{ text: `The rest of the world grows wary: relations −${t.world} with every country`, tone: "bad" as const }] : []),
+      { text: t.level < 2 ? "Poorly equipped recruits: weak in battle, suffer heavy losses" : "Recruits are untrained: low morale and no experience – weak in battle for months", tone: "warn" },
+      { text: `${t.n} new armies raised in the last 12 months – each one costs more`, tone: "info" },
     ],
   };
 }
@@ -104,7 +124,7 @@ export function strikeTerms(w: WorldState, from: CountryId, to: CountryId) {
   const damage = (n < STRIKE_SOFT_LIMIT ? 1 : 0.5 ** (n - STRIKE_SOFT_LIMIT + 1)) * (f.room.level === "broke" ? 0.6 : f.room.level === "strained" ? 0.85 : 1);
   const readiness = n < STRIKE_SOFT_LIMIT ? 0.5 : 2;
   const civilian = Math.min(0.6, 0.2 + 0.05 * n);
-  return { n, costPct, hit, damage, readiness, civilian, rally: n >= 3, fiscal: f, credibility: defending(w, from) ? 0 : 1, war: w.wars.find((x) => sideOf(x, from) >= 0 && sideOf(x, to) >= 0 && sideOf(x, from) !== sideOf(x, to)) };
+  return { n, costPct, hit, damage, readiness, civilian, rally: n >= 3, fiscal: f, credibility: defendingNow(w, from) ? 0 : 1, war: w.wars.find((x) => sideOf(x, from) >= 0 && sideOf(x, to) >= 0 && sideOf(x, from) !== sideOf(x, to)) };
 }
 
 export function strikeView(w: WorldState, from: CountryId, to: CountryId): Terms {

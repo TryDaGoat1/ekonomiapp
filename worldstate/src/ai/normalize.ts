@@ -27,7 +27,7 @@ const VOCAB = [
 const SV: [RegExp, string][] = [
   [/\bförbättra\w*/g, "improve"], [/\bbättre\b/g, "better"], [/\brelation(en|erna|er)?\b/g, "relations"], [/\bförhållande\w*/g, "relations"],
   [/\bförklara krig\w*/g, "declare war"], [/\bkrig\w*/g, "war"], [/\bfred\w*/g, "peace"], [/\bvapenvila\w*/g, "ceasefire"],
-  [/\ballians\w*/g, "alliance"], [/\bförsvarspakt\w*/g, "defense pact"], [/\bsanktion\w*/g, "sanctions"], [/\bhandel\w*/g, "trade"],
+  [/\ballians\w*/g, "alliance"], [/\bförsvarspakt\w*/g, "defense pact"], [/\bsanktion\w*/g, "sanctions"], [/\bhandel\w*/g, "trade"], [/\bsälj\w*/g, "sell"], [/\bexporter\w*/g, "export"], [/\bolja\w*/g, "oil"], [/\bspannmål\w*/g, "grain"], [/\bmineral\w*/g, "minerals"], [/\bhalvledare\w*/g, "chips"], [/\butrustning\w*/g, "equipment"],
   [/\bfrihandelsavtal\w*/g, "free trade agreement"], [/\binvestera\w*/g, "invest"], [/\bskatt\w*/g, "tax"], [/\bsänk\w*/g, "lower"],
   [/\bhöj\w*/g, "raise"], [/\bstöd\w*/g, "support"], [/\bvapen\b/g, "weapons"], [/\bskicka\b/g, "send"], [/\bsjälvständighet\w*/g, "independence"],
   [/\berkänn\w*/g, "recognize"], [/\bfördöm\w*/g, "condemn"], [/\banfall\w*/g, "attack"], [/\binvader\w*/g, "invade"],

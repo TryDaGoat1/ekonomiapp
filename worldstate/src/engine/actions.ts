@@ -10,6 +10,7 @@ import { setSupplyLine, type Resource } from "./supply";
 import { requestOperation, supportAlly } from "./coalition";
 import { campaignAction, respondProtest } from "./domestic";
 import { acceptCounter, leaveConference, openConference, proposePeace, setDraft } from "./peace";
+import { acceptTradeCounter, cancelContract, leaveTrade, openTrade, proposeTrade, quickSell, setTradeDraft } from "./trade";
 import { applyMeasure, defaultOnDebt, loanTalk, proposeBudget, spendRaw } from "./treasury";
 import { parseOffer, talk } from "./talks";
 import { z } from "zod";
@@ -54,7 +55,7 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("vote_cast"), voteId: z.string(), member: Id, choice: z.enum(["yes", "no", "abstain"]) }),
     z.object({ type: z.literal("army_move"), army: z.string(), to: z.string() }),
     z.object({ type: z.literal("army_order"), army: z.string(), stance: z.enum(["defend", "attack", "hold"]).optional(), auto: z.boolean().optional(), name: z.string().max(40).optional(), hold: z.boolean().optional() }),
-    z.object({ type: z.literal("army_recruit"), country: Id, size: z.number().min(1).max(3000).optional(), at: z.string().optional() }),
+    z.object({ type: z.literal("army_recruit"), country: Id, size: z.number().min(1).max(3000).optional(), at: z.string().optional(), level: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(), name: z.string().trim().min(1).max(40).optional() }),
     z.object({ type: z.literal("army_merge"), army: z.string(), into: z.string() }),
     z.object({ type: z.literal("army_split"), army: z.string() }),
     z.object({ type: z.literal("army_disband"), army: z.string() }),
@@ -78,6 +79,13 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("protest_respond"), protest: z.string(), response: z.enum(["talk", "concede", "police", "ignore"]) }),
     z.object({ type: z.literal("peace_accept_counter") }),
     z.object({ type: z.literal("peace_leave") }),
+    z.object({ type: z.literal("trade_open"), buyer: Id, good: z.enum(["oil", "gas", "grain", "chips", "minerals", "weapons", "goods"]) }),
+    z.object({ type: z.literal("trade_draft"), value: z.number().optional(), years: z.number().optional(), premium: z.number().optional(), pay: z.enum(["money", "equipment", "tech", "support", "sanctions", "resource"]).optional() }),
+    z.object({ type: z.literal("trade_propose"), text: z.string().max(400).optional() }),
+    z.object({ type: z.literal("trade_accept_counter") }),
+    z.object({ type: z.literal("trade_leave") }),
+    z.object({ type: z.literal("trade_quick"), buyer: Id, good: z.enum(["oil", "gas", "grain", "chips", "minerals", "weapons", "goods"]), value: z.number().positive().max(500).optional() }),
+    z.object({ type: z.literal("contract_cancel"), contract: z.string() }),
     z.object({ type: z.literal("spy_op"), from: Id, to: Id, op: z.enum(["intel", "sabotage", "unrest", "propaganda", "steal_tech", "cyber"]) }),
     z.object({ type: z.literal("air_strike"), from: Id, to: Id }),
     z.object({ type: z.literal("peace_offer"), from: Id, to: Id, terms: z.enum(["white", "status_quo", "demand", "concede"]) }),
@@ -111,7 +119,7 @@ export type EngineAction =
   | { type: "vote_cast"; voteId: string; member: string; choice: import("./types").VoteChoice }
   | { type: "army_move"; army: string; to: string }
   | { type: "army_order"; army: string; stance?: "defend" | "attack" | "hold"; auto?: boolean; name?: string; hold?: boolean }
-  | { type: "army_recruit"; country: string; size?: number; at?: string }
+  | { type: "army_recruit"; country: string; size?: number; at?: string; level?: 0 | 1 | 2 | 3; name?: string }
   | { type: "army_merge"; army: string; into: string }
   | { type: "army_split"; army: string }
   | { type: "army_disband"; army: string }
@@ -135,6 +143,13 @@ export type EngineAction =
   | { type: "protest_respond"; protest: string; response: "talk" | "concede" | "police" | "ignore" }
   | { type: "peace_accept_counter" }
   | { type: "peace_leave" }
+  | { type: "trade_open"; buyer: string; good: import("./trade").TradeGood }
+  | { type: "trade_draft"; value?: number; years?: number; premium?: number; pay?: import("./trade").PayKind }
+  | { type: "trade_propose"; text?: string }
+  | { type: "trade_accept_counter" }
+  | { type: "trade_leave" }
+  | { type: "trade_quick"; buyer: string; good: import("./trade").TradeGood; value?: number }
+  | { type: "contract_cancel"; contract: string }
   | { type: "spy_op"; from: string; to: string; op: "intel" | "sabotage" | "unrest" | "propaganda" | "steal_tech" | "cyber" }
   | { type: "air_strike"; from: string; to: string }
   | { type: "peace_offer"; from: string; to: string; terms: "white" | "status_quo" | "demand" | "concede" }
@@ -146,6 +161,7 @@ export interface ApplyResult { ok: boolean; error?: string; effect?: string }
 const alive = (w: WorldState, id: string) => !!w.countries[id]?.alive;
 const name = (w: WorldState, id: string) => w.countries[id]?.name ?? id;
 const fail = (error: string): ApplyResult => ({ ok: false, error });
+const res = (r: { ok: boolean; error?: string; effect?: string }): ApplyResult => (r.ok ? { ok: true, effect: r.effect } : fail(r.error ?? "Failed"));
 
 export function addNews(w: WorldState, n: { headline: string; body: string; countries: string[]; category: NewsCategory; importance: 1 | 2 | 3; consequences?: string[]; breaking?: boolean }) {
   const item = { id: newId(w, "n"), date: w.date, consequences: [], ...n };
@@ -297,7 +313,7 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
     }
     case "army_move": return armyMove(w, a.army, a.to);
     case "army_order": return armyOrder(w, a);
-    case "army_recruit": return armyRecruit(w, a.country, a.size, a.at);
+    case "army_recruit": return armyRecruit(w, a.country, a.size, a.at, a.level, a.name);
     case "army_merge": return armyMerge(w, a.army, a.into);
     case "army_split": return armySplit(w, a.army);
     case "army_disband": return armyDisband(w, a.army);
@@ -324,6 +340,13 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
     case "campaign": { const r = campaignAction(w, a); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "protest_respond": { const r = respondProtest(w, a.protest, a.response); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "peace_propose": { const r = proposePeace(w); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "trade_open": return res(openTrade(w, a.buyer, a.good));
+    case "trade_draft": return res(setTradeDraft(w, a));
+    case "trade_propose": return res(proposeTrade(w, a.text));
+    case "trade_accept_counter": return res(acceptTradeCounter(w));
+    case "trade_leave": return res(leaveTrade(w));
+    case "trade_quick": return res(quickSell(w, a.buyer, a.good, a.value));
+    case "contract_cancel": return res(cancelContract(w, a.contract));
     case "peace_accept_counter": { const r = acceptCounter(w); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "peace_leave": { const r = leaveConference(w); return { ok: true, effect: r.effect ?? "" }; }
     case "crisis_choose": { const r = chooseCrisis(w, a.crisis, a.option); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }

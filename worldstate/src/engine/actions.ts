@@ -5,6 +5,9 @@
 import { requestAid, requestIntel } from "./aid";
 import { mobilize, airStrike, armyDisband, armyMerge, armyMove, armyOrder, armyRecruit, armySplit, createMovement, peaceOffer, spyOp } from "./ops";
 import { castVote, startVote } from "./alliances";
+import { chooseCrisis } from "./crises";
+import { setSupplyLine, type Resource } from "./supply";
+import { parseOffer, talk } from "./talks";
 import { z } from "zod";
 import { addDays } from "./date";
 import {
@@ -54,6 +57,9 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("request_aid"), from: Id, to: Id, kind: z.enum(["any", "weapons", "troops", "intel"]).optional() }),
     z.object({ type: z.literal("request_intel"), from: Id, to: Id }),
     z.object({ type: z.literal("mobilize"), country: Id }),
+    z.object({ type: z.literal("supply_set"), resource: z.enum(["oil", "gas", "grain", "chips"]), from: Id, share: z.number().int().min(0).max(100) }),
+    z.object({ type: z.literal("crisis_choose"), crisis: z.string().max(40), option: z.enum(["ride", "reserves", "reroute"]) }),
+    z.object({ type: z.literal("supply_talk"), crisis: z.string().max(40), partner: Id, resource: z.enum(["oil", "gas", "grain", "chips"]), text: z.string().max(600) }),
     z.object({ type: z.literal("spy_op"), from: Id, to: Id, op: z.enum(["intel", "sabotage", "unrest", "propaganda", "steal_tech", "cyber"]) }),
     z.object({ type: z.literal("air_strike"), from: Id, to: Id }),
     z.object({ type: z.literal("peace_offer"), from: Id, to: Id, terms: z.enum(["white", "status_quo", "demand", "concede"]) }),
@@ -94,6 +100,9 @@ export type EngineAction =
   | { type: "request_aid"; from: string; to: string; kind?: import("./aid").AidKind }
   | { type: "request_intel"; from: string; to: string }
   | { type: "mobilize"; country: string }
+  | { type: "supply_set"; resource: Resource; from: string; share: number }
+  | { type: "crisis_choose"; crisis: string; option: "ride" | "reserves" | "reroute" }
+  | { type: "supply_talk"; crisis: string; partner: string; resource: Resource; text: string }
   | { type: "spy_op"; from: string; to: string; op: "intel" | "sabotage" | "unrest" | "propaganda" | "steal_tech" | "cyber" }
   | { type: "air_strike"; from: string; to: string }
   | { type: "peace_offer"; from: string; to: string; terms: "white" | "status_quo" | "demand" | "concede" }
@@ -263,6 +272,21 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
     case "request_aid": return requestAid(w, a.from, a.to, a.kind);
     case "request_intel": return requestIntel(w, a.from, a.to);
     case "mobilize": return mobilize(w, a.country);
+    case "supply_set": {
+      const r = setSupplyLine(w, a.resource, a.from, a.share);
+      if (r.ok && r.broke) {
+        adjustRelation(w, a.from, w.playerId, -8);
+        w.countries[w.playerId].credibility = Math.max(0, w.countries[w.playerId].credibility - 2);
+      }
+      return r.ok ? { ok: true, effect: r.effect } : fail(r.error!);
+    }
+    case "crisis_choose": { const r = chooseCrisis(w, a.crisis, a.option); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "supply_talk": {
+      const c = (w.crises ?? []).find((x) => x.id === a.crisis && x.status !== "ended");
+      if (!c) return fail("That crisis is over");
+      const r = talk(w, c, a.partner, a.resource, parseOffer(a.text), a.text);
+      return r.ok ? { ok: true, effect: r.effect } : fail(r.error!);
+    }
     case "spy_op": return spyOp(w, a.from, a.to, a.op);
     case "air_strike": return airStrike(w, a.from, a.to);
     case "peace_offer": return peaceOffer(w, a.from, a.to, a.terms);

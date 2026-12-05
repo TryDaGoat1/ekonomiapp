@@ -273,6 +273,12 @@ export interface WorldState {
   usage?: Record<string, ISODate[]>;
   /** Datum då en stor världsnyhet senast visades som ruta (för att glesa ut dem). */
   lastHeadline?: ISODate;
+  /** Spelarens försörjningslinjer per resurs (se supply.ts). */
+  supply?: Partial<Record<import("./supply").Resource, import("./supply").SupplyLine[]>>;
+  /** Leveransavtal "resurs:land" från förhandlingar. */
+  deals?: Record<string, import("./supply").SupplyDeal>;
+  /** Stora försörjningskriser (se crises.ts). */
+  crises?: import("./crises").Crisis[];
   /** Spelarens läge vid årets början (för årskrönikan). */
   yearStart?: import("./review").YearSnapshot;
   /** Underrättelser: "A>B" → datum då A:s kunskap om B:s arméer upphör. */

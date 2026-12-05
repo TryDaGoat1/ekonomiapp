@@ -18,7 +18,10 @@ export const MAP_MODES: { id: MapMode; label: string; ready: boolean }[] = [
 export const MAP = {
   space: "#05080c", ocean: "#2b4a62", land: "#4a5057", unowned: "#4a5057",
   border: "#141b22", coast: "#3d6a8c", accent: "#5aa9e6", select: "#ffffff", label: "#dfe6ee", halo: "#0d141b", player: "#2a62a8", neutral: "#5d6672",
+  protest: "#e8a13a",
 };
+/** RGB för mönster (demilitariserad zon). */
+export const MAP_RGB = { dmz: [232, 196, 92] as [number, number, number] };
 
 // Dämpade men tydliga landsfärger (inga blåa – blått är havet och spelarens land).
 const POLITICAL = ["#8a5a4e", "#8f7a3f", "#5f7a48", "#735a8a", "#966346", "#3f7a72", "#80803f", "#8a5873", "#5f659a"];

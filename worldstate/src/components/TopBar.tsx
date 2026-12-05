@@ -5,6 +5,7 @@ import { useGame, type Speed } from "@/store/game";
 import { fmtUsdBn } from "@/ui/format";
 import { Flag, Icon, IconButton, cx } from "@/ui/primitives";
 import { TreasuryButton } from "./Treasury";
+import { HomeButton } from "./HomeAffairs";
 
 const SPEEDS: Speed[] = [0.5, 1, 2, 5, 10];
 
@@ -41,6 +42,7 @@ export default function TopBar() {
           ))}
         </div>
       </div>
+      <HomeButton />
       <TreasuryButton />
       <dl className="hidden items-center gap-5 xl:flex">
         <Kpi k="GDP" v={fmtUsdBn(s.gdp)} />

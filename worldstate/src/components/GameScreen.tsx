@@ -10,6 +10,9 @@ import BreakingNews from "./BreakingNews";
 import WorldHeadline from "./WorldHeadline";
 import { CrisisBanner, CrisisPrompt, CrisisRoom, NegotiationChat } from "./Crisis";
 import { SpendToast, Treasury } from "./Treasury";
+import { PeaceConference, togglePeaceProvince } from "./PeaceConference";
+import { peaceMapData } from "@/map/peaceMap";
+import HomeAffairs, { Intro, Notice } from "./HomeAffairs";
 import { crisisMapData } from "@/map/crisisMap";
 import { loadSettings } from "./SettingsForm";
 import DilemmaModal from "./DilemmaModal";
@@ -47,7 +50,10 @@ function useGameLoop() {
       if (e.code === "Space") { e.preventDefault(); g.setPaused(!g.paused); }
       const sp = ({ Digit1: 0.5, Digit2: 1, Digit3: 2, Digit4: 5, Digit5: 10 } as const)[e.code as "Digit1"];
       if (sp) g.setSpeed(sp);
-      if (e.code === "Escape") g.setMenuOpen(!g.menuOpen);
+      if (e.code === "Escape") {
+        if (g.coalitionPick) return useGame.setState({ coalitionPick: null });
+        g.setMenuOpen(!g.menuOpen);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -61,7 +67,21 @@ export default function GameScreen() {
   const w = g.world;
   const room = g.crisisRoom;
   const roomCrisis = room ? w?.crises?.find((c) => c.id === room.id) : undefined;
-  const crisisMap = w && room && roomCrisis ? crisisMapData(w, roomCrisis, room.resource, g.selected) : null;
+  const crisisMap = w && room && roomCrisis ? crisisMapData(w, roomCrisis, room.resource, g.selected)
+    : w && g.peaceOpen && w.conference ? peaceMapData(w, w.conference) : null;
+  const side = !!room || g.peaceOpen;
+  const pick = g.coalitionPick;
+  const pickHint = g.peaceOpen && w?.conference?.status === "open" ? (g.peaceTool === "dmz" ? "Click provinces to add or remove a demilitarized zone" : "Click provinces to decide who gets them")
+    : pick && w ? `Click the province ${w.countries[pick.ally]?.name} should ${pick.kind} (Esc to cancel)` : null;
+  const onPick = (pid: string) => {
+    if (g.peaceOpen) return togglePeaceProvince(pid);
+    if (pick) {
+      const r = g.perform([{ type: "coalition_op", ally: pick.ally, kind: pick.kind, province: pid }]);
+      useGame.setState({ coalitionPick: null, sheet: pick.back ?? null, notice: r.errors[0] ?? r.effects[0] ?? null });
+      return;
+    }
+    g.pickProvince(pid);
+  };
   if (!w) return null;
   const sheetTitle = { country: t("panel.country"), advisor: t("panel.advisor"), news: t("panel.news"), menu: t("panel.menu") };
 
@@ -69,7 +89,7 @@ export default function GameScreen() {
     <div className="flex h-dvh flex-col overflow-hidden bg-bg">
       <TopBar />
       <div className="flex min-h-0 flex-1">
-        {g.panels.left && !room ? (
+        {g.panels.left && !side ? (
           <aside className="hidden w-[320px] shrink-0 flex-col border-r border-line bg-panel lg:flex"><CountryPanel onCollapse={() => g.togglePanel("left")} /></aside>
         ) : <Rail side="left" label={t("panel.country")} icon="flag" onClick={() => g.togglePanel("left")} />}
         <div className="flex min-w-0 flex-1 flex-col">
@@ -77,12 +97,15 @@ export default function GameScreen() {
             <MapView world={w} rev={g.rev} projection={g.projection} crisis={crisisMap} mode={g.mapMode} focus={g.focus ?? w.playerId} perspective={g.perspective}
               selected={g.selected} highlight={g.highlight} onSelect={(id) => { g.select(id); if (id && g.mapMode === "diplomatic") g.setFocus(id); }}
               flyTo={g.fly?.id} flyKey={g.fly?.n} onLegend={setLegend}
-              onArmy={g.showArmy} armyId={g.armyId} moveArmy={g.moveArmy} onProvincePick={g.pickProvince} />
+              onArmy={g.showArmy} armyId={g.armyId} moveArmy={g.moveArmy} onProvincePick={onPick} pickHint={pickHint}
+              onProtest={() => useGame.setState({ home: "protests", paused: true })} />
             {!crisisMap && <MapModeBar legend={legend} />}
             {crisisMap && <MapModeBar legend={crisisMap.legend} />}
             <CrisisBanner />
             <CrisisRoom />
             <SpendToast />
+            <PeaceConference />
+            <Notice />
           </div>
           {g.panels.bottom ? (
             <section className="hidden h-[210px] shrink-0 flex-col border-t border-line bg-panel lg:flex"><NewsPanel onCollapse={() => g.togglePanel("bottom")} /></section>
@@ -92,7 +115,7 @@ export default function GameScreen() {
             </button>
           )}
         </div>
-        {g.panels.right && !room ? (
+        {g.panels.right && !side ? (
           <aside className="hidden w-[380px] shrink-0 flex-col border-l border-line bg-panel lg:flex"><AdvisorPanel onCollapse={() => g.togglePanel("right")} /></aside>
         ) : <Rail side="right" label={t("panel.advisor")} icon="chat" onClick={() => g.togglePanel("right")} badge={g.unread} />}
       </div>
@@ -123,7 +146,9 @@ export default function GameScreen() {
       <CrisisPrompt />
       <NegotiationChat />
       <BreakingNews />
-      {!room && !g.crisisPrompt && !g.treasury && <DilemmaModal />}
+      {!side && !g.crisisPrompt && !g.treasury && !g.home && <DilemmaModal />}
+      <HomeAffairs />
+      <Intro />
       <Treasury />
       <ArmyModal />
       {g.menuOpen && <GameMenu />}

@@ -78,8 +78,13 @@ interface GameStore {
   crisisPrompt: string | null;
   /** Statskassans fönster och flik. */
   treasury: "overview" | "budget" | "debt" | null;
-  /** Fredskonferensen är öppen på kartan. */
+  /** Fredskonferensen är öppen på kartan, och vilket verktyg som används vid klick. */
   peaceOpen: boolean;
+  peaceTool: "border" | "dmz";
+  /** Välj provins för en allierad operation. */
+  coalitionPick: { ally: string; kind: "attack" | "defend"; back?: Sheet } | null;
+  /** Kort notis (resultat av en åtgärd). */
+  notice: string | null;
   /** Inrikesfönstret (valrörelse, protester, historik). */
   home: "history" | "campaign" | "protests" | null;
   /** Öppet krisrum (kriskartan) för en kris och resurs. */
@@ -121,13 +126,13 @@ export const useGame = create<GameStore>((set, get) => ({
       `Welcome to the cabinet room. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
       `stability ${Math.round(c.stats.stability)}/100 and approval ${Math.round(c.stats.approval)}. Time is paused. Ask for a briefing or give your first order.`,
       meta: { speaker: "Chief of Staff", choices: [{ label: "Situation briefing", command: "What is our situation?" }] } });
-    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
+    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
     void get().saveGame("Autosave", true);
   },
   async loadGame(slot) {
     const w = await storage.load(slot).catch(() => null);
     if (!w) return false;
-    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
+    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
     return true;
   },
   async saveGame(name, auto = false) {
@@ -206,7 +211,7 @@ export const useGame = create<GameStore>((set, get) => ({
   },
   setMenuOpen: (menuOpen) => set({ menuOpen, paused: menuOpen ? true : get().paused }),
   bump: () => set({ rev: get().rev + 1 }),
-  crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, home: null,
+  crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, peaceOpen: false, peaceTool: "border", coalitionPick: null, notice: null, home: null,
   perform(actions) {
     const w = get().world;
     if (!w) return { effects: [], errors: ["No game"] };

@@ -12,7 +12,8 @@ import { getRelation, isAtWar, relationLevel } from "@/engine/relations";
 import type { WorldState } from "@/engine/types";
 import { loadGeo, loadGlyphs, type GeoData } from "./geo";
 import type { CrisisMapData } from "./crisisMap";
-import { computeColors, MAP, PATH_COLORS, pathColor, type MapMode } from "./modes";
+import { computeColors, MAP, MAP_RGB, PATH_COLORS, pathColor, type MapMode } from "./modes";
+import { protestPoints } from "@/engine/domestic";
 import { provincePoint, visibleArmies } from "@/engine/armies";
 import { asset } from "./geo";
 
@@ -40,6 +41,10 @@ export interface MapViewProps {
   armyId?: string | null;
   moveArmy?: string | null;
   onProvincePick?: (pid: string) => void;
+  /** Välj provins på kartan (fredskonferens, allierad operation): visar tipset och skickar klick till onProvincePick. */
+  pickHint?: string | null;
+  /** Klick på en protestmarkör. */
+  onProtest?: (id: string) => void;
 }
 
 /** Arméer som visas: våra, fienders (i krig med oss), valt land och länder vi har underrättelser om. */
@@ -137,6 +142,7 @@ export default function MapView(p: MapViewProps) {
             supply: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
             "supply-dots": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
             "supply-points": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+            protests: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
           },
           layers: [
             { id: "ocean", type: "background", paint: { "background-color": MAP.ocean } },
@@ -144,6 +150,7 @@ export default function MapView(p: MapViewProps) {
             { id: "occupied", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch", "fill-opacity": st("occ", 0.85, 0) as never } },
             { id: "occupied-own", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch-own", "fill-opacity": st("occo", 0.9, 0) as never } },
             { id: "occupied-other", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch-other", "fill-opacity": st("occx", 0.7, 0) as never } },
+            { id: "dmz", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch-dmz", "fill-opacity": st("dmz", 0.9, 0) as never } },
             { id: "hover", type: "fill", source: "provinces", paint: { "fill-color": "#ffffff", "fill-opacity": st("hov", 0.1, 0) as never } },
             { id: "province-lines", type: "line", source: "borders", filter: ["!=", ["get", "b"], "~"], paint: {
               "line-color": MAP.border, "line-width": 0.5,
@@ -165,6 +172,7 @@ export default function MapView(p: MapViewProps) {
             { id: "supply-lines", type: "line", source: "supply", filter: ["==", ["get", "dash"], 0], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"] as never, "line-width": ["get", "width"] as never } },
             { id: "supply-lines-cut", type: "line", source: "supply", filter: ["==", ["get", "dash"], 1], layout: { "line-cap": "butt", "line-join": "round" }, paint: { "line-color": ["get", "color"] as never, "line-width": ["get", "width"] as never, "line-dasharray": [2, 1.5] } },
             { id: "supply-points", type: "circle", source: "supply-points", paint: { "circle-radius": 5, "circle-color": ["get", "color"] as never, "circle-stroke-color": MAP.halo, "circle-stroke-width": 1.5 } },
+            { id: "protests", type: "circle", source: "protests", paint: { "circle-radius": ["get", "r"] as never, "circle-color": MAP.protest, "circle-opacity": 0.75, "circle-stroke-color": MAP.halo, "circle-stroke-width": 1.5 } },
             { id: "labels", type: "symbol", source: "labels", layout: {
               "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"],
               // Storlek 0 döljer etiketten (och dess kollisionsyta) tills man zoomat in tillräckligt.
@@ -181,6 +189,7 @@ export default function MapView(p: MapViewProps) {
       map.addImage("hatch", hatch([229, 72, 77]));
       map.addImage("hatch-own", hatch([63, 182, 139]));
       map.addImage("hatch-other", hatch([140, 150, 162]));
+      map.addImage("hatch-dmz", hatch(MAP_RGB.dmz));
       map.touchZoomRotate.disableRotation();
       mapRef.current = map;
       map.on("load", () => { if (!cancelled) setReady(true); });
@@ -192,14 +201,16 @@ export default function MapView(p: MapViewProps) {
       map.on("click", (e) => {
         if (props.current.interactive === false) return;
         const pid = provinceAt(e);
-        if (props.current.moveArmy) { if (pid) props.current.onProvincePick?.(pid); return; }
+        const pr = map.queryRenderedFeatures([e.point.x, e.point.y] as never, { layers: ["protests"] })[0];
+        if (pr && !props.current.moveArmy && !props.current.pickHint) { props.current.onProtest?.(String(pr.properties?.id)); return; }
+        if (props.current.moveArmy || props.current.pickHint) { if (pid) props.current.onProvincePick?.(pid); return; }
         props.current.onSelect?.(pid ? props.current.world.provinceOwner[pid] ?? null : null);
       });
       map.on("mousemove", (e) => {
         if (props.current.interactive === false) return;
         const pid = provinceAt(e);
         const owner = pid ? props.current.world.provinceOwner[pid] : null;
-        map.getCanvas().style.cursor = props.current.moveArmy ? "crosshair" : owner ? "pointer" : "";
+        map.getCanvas().style.cursor = props.current.moveArmy || props.current.pickHint ? "crosshair" : owner ? "pointer" : "";
         setHover(pid && owner ? { pid, x: e.point.x, y: e.point.y } : null);
       });
       map.on("mouseout", () => setHover(null));
@@ -234,13 +245,14 @@ export default function MapView(p: MapViewProps) {
       const owner = w.provinceOwner[pid] ?? null;
       const ctrl = w.occupied[pid];
       const colorOf = p.mode === "conflicts" && ctrl ? ctrl : owner;
-      const c = (colorOf && colors[colorOf]) || MAP.unowned;
+      const c = p.crisis?.provinces?.[pid] ?? ((colorOf && colors[colorOf]) || MAP.unowned);
+      const dz = p.crisis?.dmz ? (p.crisis.dmz.includes(pid) ? 1 : 0) : (w.dmz?.[pid] ?? "") > w.date ? 1 : 0;
       // Vem håller marken? Vi (grönt), fienden på vår mark (rött), andras ockupationer (grått).
       const kind = !ctrl ? 0 : ctrl === w.playerId ? 2 : owner === w.playerId ? 1 : 3;
-      const key = `${c}|${kind}|${owner && owner === hoverOwner ? 1 : 0}`;
+      const key = `${c}|${kind}|${owner && owner === hoverOwner ? 1 : 0}|${dz}`;
       if (provCache.current.get(pid) === key) continue;
       provCache.current.set(pid, key);
-      map.setFeatureState({ source: "provinces", id: pid }, { c, occ: kind === 1 ? 1 : 0, occo: kind === 2 ? 1 : 0, occx: kind === 3 ? 1 : 0, hov: owner && owner === hoverOwner ? 1 : 0 });
+      map.setFeatureState({ source: "provinces", id: pid }, { c, dmz: dz, occ: kind === 1 ? 1 : 0, occo: kind === 2 ? 1 : 0, occx: kind === 3 ? 1 : 0, hov: owner && owner === hoverOwner ? 1 : 0 });
     }
     // Gränssegment: nationsgräns, front och konturer för spelare, markerat land och höjdpunkter.
     const ownSig = Object.values(w.provinceOwner).join();
@@ -275,8 +287,11 @@ export default function MapView(p: MapViewProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !crisisId) return;
-    const l = labelPoint(p.world, p.world.playerId);
     const desk = window.innerWidth >= 1024;
+    const pad = desk ? { right: 400, left: 40, top: 60, bottom: 40 } : { bottom: Math.round(window.innerHeight * 0.62), top: 50, left: 20, right: 20 };
+    const b = p.crisis?.bounds;
+    if (b) { map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: pad, maxZoom: 5, duration: 900, essential: false }); return; }
+    const l = labelPoint(p.world, p.world.playerId);
     map.flyTo({ center: [l ? l.x + 20 : 30, 22], zoom: desk ? 1.75 : 1.0, padding: desk ? { right: 380, left: 0, top: 0, bottom: 0 } : { bottom: Math.round(window.innerHeight * 0.45), top: 0, left: 0, right: 0 }, duration: 900, essential: false });
   }, [ready, crisisId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -293,6 +308,13 @@ export default function MapView(p: MapViewProps) {
     const id = setInterval(() => { on = !on; map.setPaintProperty("supply-dots", "circle-opacity", on ? 0.85 : 0.3); }, 700);
     return () => clearInterval(id);
   }, [ready, p.crisis?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Protester i vårt land: cirklar som växer med protesternas storlek.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    (map.getSource("protests") as GeoJSONSource | undefined)?.setData(p.interactive === false ? { type: "FeatureCollection", features: [] } : protestPoints(p.world));
+  }, [ready, p.rev, p.world]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Arméer: flaggmarkörer vid städer och streckade marschvägar.
   useEffect(() => {
@@ -377,6 +399,9 @@ export default function MapView(p: MapViewProps) {
           {occ && <div className="text-danger">Occupied by {p.world.countries[occ]?.name ?? occ}</div>}
           {rel !== null && <div className="text-ink-3">Relation to us: <span className="tabular text-ink-2">{Math.round(rel)}</span> · {relationLevel(rel).label}</div>}
         </div>
+      )}
+      {p.pickHint && !p.moveArmy && (
+        <div className="pointer-events-none absolute left-1/2 top-14 z-10 max-w-[90%] -translate-x-1/2 rounded-sm border border-accent/60 bg-panel/95 px-3 py-1.5 text-xs text-ink shadow-overlay" data-testid="pick-hint">{p.pickHint}</div>
       )}
       {p.moveArmy && (
         <div className="pointer-events-none absolute left-1/2 top-14 z-10 -translate-x-1/2 rounded-sm border border-accent/60 bg-panel/95 px-3 py-1.5 text-xs text-ink shadow-overlay" data-testid="move-hint">

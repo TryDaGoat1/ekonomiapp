@@ -1,5 +1,16 @@
 # Status
 
+## Testat och fungerar (0.10)
+- 132 enhetstester gröna (nytt: fredsbedömning, motbud, undertecknad fred flyttar provinser och ger vapenvila,
+  zoner stoppar arméer, separatfred; allierades engagemang, operationer och stöd; valrörelse, debatt och
+  protester; historik och andra länders skuldkriser; rådgivaren förstår budget och statskassa).
+- Webbläsartest 1280 px och 390 px gröna (nytt: introduktionen visas och kan hoppas över, inrikesfönstret öppnas).
+- Manuellt i 1280 och 390 px: fredskonferensen öppnas, kartan zoomar in, klick flyttar gränsen och markerar zon,
+  förslag ger motbud; koalitionen visar Finland och Norge, stöd skickas och en försvarsoperation beställs via kartan;
+  protester besvaras; valrörelsen och historiken visas.
+- Inte testat: en hel valrörelse fram till valdagen i webbläsaren, mörkt/ljust läge för de nya vyerna, att en
+  allierad faktiskt lämnar kriget i ett spelat parti. Balansen behöver speltestas.
+
 ## Testat och fungerar (0.9)
 - 113 enhetstester gröna (nytt: kostnader går till skulden och loggen, stora utgifter sänker utrymmet, tom kassa
   ger mindre/sämre/dyrare arméer och svagare anfall, budgeten ändrar saldot en gång per år, smärtsamma budgetar får

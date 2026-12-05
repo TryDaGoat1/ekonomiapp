@@ -22,6 +22,12 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   await page.getByRole("button", { name: "Take command" }).click();
   await page.waitForTimeout(2500);
   ok(await page.getByTestId("game-date").textContent() === "1 Jan 2026", `${vp.name}: game starts 1 Jan 2026`);
+  ok(await page.getByTestId("intro").isVisible(), `${vp.name}: intro shown to new players`);
+  await page.getByTestId("intro").getByRole("button", { name: "Skip" }).click();
+  ok(!(await page.getByTestId("intro").isVisible()), `${vp.name}: intro can be skipped`);
+  await page.getByTestId("home-button").click();
+  ok(await page.getByTestId("home-affairs").isVisible(), `${vp.name}: home affairs opens`);
+  await page.getByLabel("Close home affairs").click();
   await page.screenshot({ path: `${SHOTS}/${vp.name}-2-game.png` });
 
   // Klicka på kartan (Norge/Tyskland-området) – ska välja ett land

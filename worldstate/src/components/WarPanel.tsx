@@ -6,6 +6,8 @@ import { armyDays, frontProvinces, isIntel, placeName } from "@/engine/armies";
 import { battlesFor } from "@/engine/combat";
 import { MAX_NEW_ARMIES_PER_YEAR, mobilizeView, peaceView, recruitView, spyView, strikeView, usage, type Terms } from "@/engine/costs";
 import ConfirmAction, { type PendingAction } from "./ConfirmAction";
+import Coalition from "./Coalition";
+import { OpenConference } from "./PeaceConference";
 import { formatDate } from "@/engine/date";
 import { PEACE_TERMS, peaceAppraisal, SPY_OPS, type PeaceTerms, type SpyOp } from "@/engine/ops";
 import { sideOf, sidePower, warScore } from "@/engine/war";
@@ -139,6 +141,8 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
         </p>
       </div>
 
+      <Coalition w={w} war={war} />
+
       <Section title="Military operations">
         <Button className="!py-1 text-xs" onClick={() => confirm(strikeView(w, p, E), `Air strikes on ${w.countries[E]?.name}`, { type: "air_strike", from: p, to: E }, "Launch strikes")}>Air strike{strikes ? ` (${strikes} in 30 d)` : ""}</Button>
         <Button className="!py-1 text-xs" onClick={() => void g.send("Ask for military help")}>Request military help</Button>
@@ -157,6 +161,8 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
 
       <div>
         <div className="label mb-1.5">Peace</div>
+        <OpenConference w={w} enemy={E} />
+        <div className="mt-2 mb-1 text-[11px] text-ink-3">Or send a quick offer:</div>
         <ul className="space-y-1">
           {(Object.keys(PEACE_TERMS) as PeaceTerms[]).map((k) => {
             const ap = peaceAppraisal(w, war, p, k);

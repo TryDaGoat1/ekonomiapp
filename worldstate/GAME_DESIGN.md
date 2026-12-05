@@ -83,5 +83,12 @@ Lägre utrymme gör beslut dyrare och arméer mindre och sämre. Årsbudgeten (s
 röstas i parlamentet. Tom kassa i två månader ger skuldkris: besparingar och räddningslån (förhandlas i chatt) ska
 täcka ett gap inom 150 dagar, annars betalningsinställelse.
 
+## Fred, koalition och inrikes
+Fredskonferensen (`peace.ts`) bedömer ett utkast (gränser, skadestånd, zoner, fångar) utifrån fronten och
+krigströttheten; motbud efter avslag, högst fyra rundor. Koalitionen (`coalition.ts`) räknar varje allierads
+engagemang; förfrågningar sliter, stöd höjer, för lågt engagemang leder till separatfred. Inrikes (`domestic.ts`):
+valrörelse 90 dagar före val med teman, möten och debatt; protester som växer, sprids och besvaras.
+Historik och andra länders skuldkriser i `history.ts`.
+
 ## Ingen spelifiering
 Inga poäng, nivåer eller belöningar – bara konsekvenser i världen.

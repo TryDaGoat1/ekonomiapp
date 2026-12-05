@@ -1,5 +1,33 @@
 # Ändringslogg
 
+## 0.10.0 – 2026-12-05
+- **Fredskonferens med gränsdragning på kartan.** Öppnas från krigsfliken, med eller utan medlare (neutrala länder
+  med goda relationer till båda sidor). Kartan zoomar in på de provinser som kan förhandlas; spelaren klickar för
+  att flytta gränsen (grönt till oss, orange till dem) och markerar demilitariserade zoner (gula ränder). Dessutom
+  skadestånd i tre år (−3 till +3 % av BNP) och fångutväxling. Motpartens bedömning visas live med skäl:
+  fronten, krigströtthet, förluster, krav bortom fronten, skadestånd, zoner och avvisade rundor. Avvisade förslag
+  ger motbud; efter fyra rundor stängs förhandlingen i 45 dagar. Fred ger vapenvila i tre år (fem med zon).
+  Arméer kan inte gå genom en demilitariserad zon. Fred utan huvudallierade blir separatfred (kostar förtroende).
+- **Koalitionskrig.** Krigsfliken visar varje allierad: trupper, vad de håller, engagemang 0–100 med skäl
+  (relation, försvarsavtal, krigströtthet, egen mark ockuperad, för många förfrågningar, vårt stöd). Be en
+  allierad anfalla eller försvara en provins genom att klicka på kartan (40 dagar), eller skicka pengar och vapen
+  (höjer engagemanget i 90 dagar, kostar enligt statskassan). Allierade med lågt engagemang varnar först och kan
+  sedan lämna kriget. Allierades arméer och fiender intill dem syns på kartan.
+- **Valrörelse** (demokratier, 90 dagar före valet): välj två teman där regeringen har resultat att visa, håll
+  upp till fyra möten (inte där folk protesterar) och svara i en tv-debatt de sista 30 dagarna. En opinionsmätning
+  visar chansen och vad som påverkar den. Valet avgörs av den.
+- **Protester** kan uppstå av besparingar, priser, korruption, krig eller valfusk. De syns som orange cirklar på
+  kartan och växer om de ignoreras; stora protester kostar stabilitet, stöd och tillväxt och kan sprida sig.
+  Svar: förhandla, ge efter, polis eller vänta.
+- **Historik**: inrikesfönstret (ny knapp i toppraden) visar månadsdiagram över BNP, tillväxt, skuld, finansiellt
+  utrymme, stöd, stabilitet, inflation och militär styrka.
+- **Andra länders skuldkriser**: datorstyrda länder med tom kassa sparar, får räddningslån av en rik vän eller
+  ställer in betalningarna. Är spelaren en rik vän får spelaren frågan om räddningslån.
+- **Rådgivaren förstår budget och statskassa** ("How are our public finances?", "Open the budget") och kan öppna
+  fredskonferensen.
+- **Kort introduktion** i fem steg för nya spelare (kan hoppas över).
+- Balans: protester dämpas efter ett halvår och högst tre åt gången.
+
 ## 0.9.0 – 2026-12-05
 - **Pengar får följder.** Engångskostnader (nya arméer, flyganfall, spionage, mobilisering, bistånd, investeringar,
   krisförhandlingar, krigskostnader) läggs på statsskulden och syns i en **kostnadslogg** och som en kort notis med

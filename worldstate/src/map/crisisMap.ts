@@ -19,6 +19,12 @@ export interface CrisisMapData {
   lines: GeoJSON.FeatureCollection;
   dots: GeoJSON.FeatureCollection;
   points: GeoJSON.FeatureCollection;
+  /** Färg per provins (fredskonferensen) – går före färgen per land. */
+  provinces?: Record<string, string>;
+  /** Provinser som visas som demilitariserad zon (fredskonferensens utkast). */
+  dmz?: string[];
+  /** Kameran passas in mot detta område när rummet öppnas: [väst, syd, öst, nord]. */
+  bounds?: [number, number, number, number];
 }
 
 /** Linjer över datumgränsen: välj den kortare vägen genom att "veckla ut" longituderna. */

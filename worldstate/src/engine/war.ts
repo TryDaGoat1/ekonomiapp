@@ -271,7 +271,7 @@ function checkCapitulation(w: WorldState, war: War) {
   }
 }
 
-function leaveWar(w: WorldState, war: War, id: CountryId) {
+export function leaveWar(w: WorldState, war: War, id: CountryId) {
   // Provinser ockuperade av eller från landet återlämnas.
   for (const pid in w.occupied) if (w.occupied[pid] === id || w.provinceOwner[pid] === id) delete w.occupied[pid];
   war.attackers = war.attackers.filter((x) => x !== id);

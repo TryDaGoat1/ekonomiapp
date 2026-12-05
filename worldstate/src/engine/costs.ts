@@ -10,7 +10,7 @@ import { sideOf } from "./war";
 import { LEVEL_LABEL, fiscalFactors } from "./treasury";
 import type { CountryId, WorldState } from "./types";
 
-export type UsageKind = "recruit" | "strike" | "spy" | "mobilize" | "peace";
+export type UsageKind = "recruit" | "strike" | "spy" | "mobilize" | "peace" | "coalition";
 
 /** Antal gånger landet gjort detta de senaste `days` dagarna (valfritt mot ett visst mål). */
 export function usage(w: WorldState, country: CountryId, kind: UsageKind, days: number, target?: CountryId): number {

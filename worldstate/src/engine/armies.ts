@@ -2,6 +2,7 @@
  * Arméer: står vid städer, förflyttas längs provinsgrannar (eller sjövägen), strider om provinser
  * och påverkar krigets fronter. Datorstyrda arméer (och spelarens med "generalstab") flyttas mot fronten.
  */
+import { coalitionSight, partnersOf, playerWarAny, steerOperation } from "./coalition";
 import cities from "@/data/generated/cities.json";
 import { addNews, type ApplyResult } from "./actions";
 import { addDays, dayOfMonth } from "./date";
@@ -178,6 +179,8 @@ export function orderMove(w: WorldState, armyId: string, to: string): ApplyResul
     const ctrl = controllerOf(w, to);
     return { ok: false, error: ctrl && !friendly(w, a.owner, ctrl) && !enemies(w, a.owner, ctrl) ? `${a.name} cannot enter ${nm(w, ctrl)} – we are not at war with them` : `No route for ${a.name} to ${placeName(to)}` };
   }
+  const zone = path.find((p) => (w.dmz?.[p] ?? "") > w.date);
+  if (zone) return { ok: false, error: `${placeName(zone)} is a demilitarized zone under the peace treaty` };
   a.path = path; a.progress = 0; a.target = to;
   if (a.owner === w.playerId) a.auto = false;
   const days = path.reduce((s, p) => s + (p.startsWith("~") ? 8 : 2), 0);
@@ -294,6 +297,7 @@ export function frontProvinces(w: WorldState, owner: CountryId, war: War): strin
 function generalStaff(w: WorldState) {
   const fronts: Record<string, string[]> = {};
   for (const a of w.armies) {
+    if (a.op && steerOperation(w, a)) continue;
     if (!a.auto || a.path?.length) continue;
     const war = w.wars.find((x) => sideOf(x, a.owner) >= 0);
     if (!war) {
@@ -371,5 +375,8 @@ export const intelUntil = (w: WorldState, days: number) => addDays(w.date, days)
 /** Arméer som visas på kartan: egna, främmande trupper på vår mark och länder vi har insyn i (delad underrättelse eller spioner). */
 export function visibleArmies(w: WorldState, keep?: string | null): Army[] {
   const p = w.playerId;
-  return (w.armies ?? []).filter((a) => a.owner === p || w.provinceOwner[a.location] === p || isIntel(w, p, a.owner) || a.id === keep);
+  const war = playerWarAny(w);
+  const partners = new Set(war ? partnersOf(w, war) : []);
+  const sight = coalitionSight(w);
+  return (w.armies ?? []).filter((a) => a.owner === p || w.provinceOwner[a.location] === p || isIntel(w, p, a.owner) || a.id === keep || partners.has(a.owner) || sight.has(a.location));
 }

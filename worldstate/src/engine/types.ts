@@ -130,6 +130,8 @@ export interface Army {
   cmd?: number;
   fatigue?: number;
   aid?: number;
+  /** Gemensam operation på begäran av spelaren (allierade arméer). */
+  op?: { kind: "attack" | "defend"; pid: string; until: ISODate };
   /** Pågående slag: provinsen armén anfaller och antal stridsdagar. */
   battle?: { pid: string; day: number };
 }
@@ -285,6 +287,12 @@ export interface WorldState {
   budget?: { passed?: ISODate; failed?: ISODate; last?: import("./treasury").BudgetPlan };
   debtCrisis?: import("./treasury").DebtCrisis;
   lowRoomMonths?: number;
+  /** Fredskonferens som spelaren deltar i (se peace.ts). */
+  conference?: import("./peace").Conference;
+  /** Allierade som fått stöd av spelaren → datum då stödet slutar verka. */
+  allyBoost?: Record<CountryId, ISODate>;
+  /** Demilitariserade provinser → datum då zonen upphör. */
+  dmz?: Record<string, ISODate>;
   /** Spelarens läge vid årets början (för årskrönikan). */
   yearStart?: import("./review").YearSnapshot;
   /** Underrättelser: "A>B" → datum då A:s kunskap om B:s arméer upphör. */

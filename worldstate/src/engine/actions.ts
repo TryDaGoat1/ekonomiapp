@@ -7,6 +7,8 @@ import { mobilize, airStrike, armyDisband, armyMerge, armyMove, armyOrder, armyR
 import { castVote, startVote } from "./alliances";
 import { chooseCrisis } from "./crises";
 import { setSupplyLine, type Resource } from "./supply";
+import { requestOperation, supportAlly } from "./coalition";
+import { acceptCounter, leaveConference, openConference, proposePeace, setDraft } from "./peace";
 import { applyMeasure, defaultOnDebt, loanTalk, proposeBudget, spendRaw } from "./treasury";
 import { parseOffer, talk } from "./talks";
 import { z } from "zod";
@@ -66,6 +68,13 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("debt_measure"), measure: z.string().max(20) }),
     z.object({ type: z.literal("debt_loan_talk"), lender: Id, text: z.string().max(600) }),
     z.object({ type: z.literal("debt_default") }),
+    z.object({ type: z.literal("peace_open"), enemy: Id, mediator: Id.optional() }),
+    z.object({ type: z.literal("peace_draft"), transfers: z.record(z.string(), Id), reparations: z.number().min(-3).max(3), dmz: z.array(z.string()).max(40), pows: z.boolean() }),
+    z.object({ type: z.literal("peace_propose") }),
+    z.object({ type: z.literal("coalition_op"), ally: Id, kind: z.enum(["attack", "defend"]), province: z.string() }),
+    z.object({ type: z.literal("ally_support"), ally: Id }),
+    z.object({ type: z.literal("peace_accept_counter") }),
+    z.object({ type: z.literal("peace_leave") }),
     z.object({ type: z.literal("spy_op"), from: Id, to: Id, op: z.enum(["intel", "sabotage", "unrest", "propaganda", "steal_tech", "cyber"]) }),
     z.object({ type: z.literal("air_strike"), from: Id, to: Id }),
     z.object({ type: z.literal("peace_offer"), from: Id, to: Id, terms: z.enum(["white", "status_quo", "demand", "concede"]) }),
@@ -114,6 +123,13 @@ export type EngineAction =
   | { type: "debt_measure"; measure: string }
   | { type: "debt_loan_talk"; lender: string; text: string }
   | { type: "debt_default" }
+  | { type: "peace_open"; enemy: string; mediator?: string }
+  | { type: "peace_draft"; transfers: Record<string, string>; reparations: number; dmz: string[]; pows: boolean }
+  | { type: "peace_propose" }
+  | { type: "coalition_op"; ally: string; kind: "attack" | "defend"; province: string }
+  | { type: "ally_support"; ally: string }
+  | { type: "peace_accept_counter" }
+  | { type: "peace_leave" }
   | { type: "spy_op"; from: string; to: string; op: "intel" | "sabotage" | "unrest" | "propaganda" | "steal_tech" | "cyber" }
   | { type: "air_strike"; from: string; to: string }
   | { type: "peace_offer"; from: string; to: string; terms: "white" | "status_quo" | "demand" | "concede" }
@@ -296,6 +312,13 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
     case "debt_measure": { const r = applyMeasure(w, a.measure); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "debt_loan_talk": { const r = loanTalk(w, a.lender, a.text); return r.ok ? { ok: true, effect: r.effect ?? r.reply } : fail(r.error!); }
     case "debt_default": { const r = defaultOnDebt(w); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "peace_open": { const r = openConference(w, a.enemy, a.mediator); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "peace_draft": { const r = setDraft(w, a); return r.ok ? { ok: true, effect: "Draft updated" } : fail(r.error!); }
+    case "coalition_op": return requestOperation(w, a.ally, a.kind, a.province);
+    case "ally_support": return supportAlly(w, a.ally);
+    case "peace_propose": { const r = proposePeace(w); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "peace_accept_counter": { const r = acceptCounter(w); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "peace_leave": { const r = leaveConference(w); return { ok: true, effect: r.effect ?? "" }; }
     case "crisis_choose": { const r = chooseCrisis(w, a.crisis, a.option); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "supply_talk": {
       const c = (w.crises ?? []).find((x) => x.id === a.crisis && x.status !== "ended");

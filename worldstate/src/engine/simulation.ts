@@ -1,4 +1,6 @@
 /** Spelmotorns tidssteg. Allt tidsberoende sker här och bara när tiden går. */
+import { playerWarAny, wavering } from "./coalition";
+import { leaveWar } from "./war";
 import { processArmies } from "./armies";
 import { monthlyCovertOps } from "./ops";
 import { addDays, dayOfMonth, daysBetween } from "./date";
@@ -45,6 +47,9 @@ export function advanceDay(w: WorldState): TickReport {
   if (dayOfMonth(w.date) === 1) {
     monthlyEconomy(w);
     debtCrisis = monthlyTreasury(w) ?? null;
+    const pw = playerWarAny(w);
+    const quitter = pw ? wavering(w, pw) : null;
+    if (pw && quitter) leaveWar(w, pw, quitter);
     monthlyCrisisEffects(w);
     monthlyRelationDrift(w);
     monthlyMovements(w);

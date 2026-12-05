@@ -221,7 +221,7 @@ function execute(w: WorldState, t: Treaty, v: AllianceVote, yes: CountryId[]) {
       body = `${yes.length} ${t.short} members will hold large-scale military exercises near ${nm(w, T)}.`;
       break;
     case "aid":
-      for (const m of yes) acts.push({ type: "relation", from: T, to: m, delta: 4, lasting: 0.6 }, { type: "stat", country: m, stat: "budgetBalance", delta: -0.03 });
+      for (const m of yes) acts.push({ type: "relation", from: T, to: m, delta: 4, lasting: 0.6 }, { type: "spend", country: m, pct: 0.1, label: `Alliance aid to ${nm(w, T)}` });
       acts.push({ type: "stat", country: T, stat: "stability", delta: 2 }, { type: "stat", country: T, stat: "gdpGrowth", delta: 0.3 });
       body = `The ${t.short} approved a joint aid package for ${nm(w, T)}.`;
       break;

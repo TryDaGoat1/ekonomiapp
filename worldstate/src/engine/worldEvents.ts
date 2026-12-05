@@ -96,7 +96,7 @@ function megaEvent(w: WorldState) {
   const c = weighted(w, living(w), (x) => (x.stats.gdp > 150 && x.stats.stability > 45 ? Math.sqrt(x.stats.gdp) : 0));
   if (!c) return;
   const ev = pick(w, ["the Olympic Games", "the football World Cup", "a World Expo", "the Winter Olympics"]);
-  applyAll(w, [stat(c.id, "approval", 3), stat(c.id, "gdpGrowth", 0.2), stat(c.id, "budgetBalance", -0.3)]);
+  applyAll(w, [stat(c.id, "approval", 3), stat(c.id, "gdpGrowth", 0.2), { type: "spend", country: c.id, pct: 0.6, label: "Hosting a mega event" }]);
   report(w, { headline: `${c.name} wins the bid to host ${ev}`, body: `The decision sparked celebrations in ${c.name}. Critics warned of the cost; supporters expect tourism and investment.`, countries: [c.id], category: "society", major: false, consequences: ["Approval +3", "Some cost for the budget"] });
 }
 
@@ -107,7 +107,7 @@ function armsDeal(w: WorldState) {
   if (!buyers.length) return;
   const b = w.countries[pick(w, buyers)];
   const rivals = w.relationIds.filter((id) => id !== b.id && id !== seller.id && w.countries[id]?.alive && getRelation(w, id, b.id) < 30).slice(0, 3);
-  applyAll(w, [...rel(seller.id, b.id, 4), stat(b.id, "readiness", 5), stat(b.id, "budgetBalance", -0.4), ...rivals.map((r): EngineAction => ({ type: "relation", from: r, to: b.id, delta: -3 }))]);
+  applyAll(w, [...rel(seller.id, b.id, 4), stat(b.id, "readiness", 5), { type: "spend", country: b.id, pct: 0.8, label: `Arms purchase from ${seller.name}` }, ...rivals.map((r): EngineAction => ({ type: "relation", from: r, to: b.id, delta: -3 }))]);
   report(w, { headline: `${b.name} signs record arms deal with ${seller.name}`, body: `The package includes fighter jets, air defense and training. ${rivals.length ? `${rivals.map((r) => w.countries[r].name).join(", ")} condemned the purchase.` : "Neighbours are watching closely."}`, countries: [b.id, seller.id, ...rivals], category: "military", major: big(b) || rivals.length > 1, consequences: ["Their military readiness rises", ...(rivals.length ? ["Rivals react with anger"] : [])] });
 }
 
@@ -123,7 +123,7 @@ function migrationCrisis(w: WorldState) {
   if (!src) return;
   const hosts = (BORDERS[src.id] ?? []).filter((id) => w.countries[id]?.alive && !isAtWar(w, src.id, id)).slice(0, 3);
   if (!hosts.length) return;
-  applyAll(w, hosts.flatMap((h) => [stat(h, "stability", -2), stat(h, "budgetBalance", -0.3)]));
+  applyAll(w, hosts.flatMap((h) => [stat(h, "stability", -2), { type: "spend", country: h, pct: 0.5, label: "Hosting refugees" }]));
   report(w, { headline: `Hundreds of thousands flee ${src.name}`, body: `Refugees are crossing into ${hosts.map((h) => w.countries[h].name).join(", ")}. Reception centres are overwhelmed and governments call for international help.`, countries: [src.id, ...hosts], category: "society", major: hosts.some((h) => big(w.countries[h])) || hosts.length >= 2, consequences: ["Pressure on neighbouring countries", "Stability falls in host countries"] });
 }
 

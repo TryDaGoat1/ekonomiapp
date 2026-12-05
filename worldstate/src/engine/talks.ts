@@ -130,7 +130,7 @@ export function topDesire(w: WorldState, us: CountryId, them: CountryId): string
 function ourCosts(w: WorldState, us: CountryId, them: CountryId, o: Offer): EngineAction[] {
   const U = w.countries[us];
   const acts: EngineAction[] = [];
-  if (o.invest) acts.push({ type: "stat", country: us, stat: "budgetBalance", delta: -Math.min(6, (o.invest / Math.max(1, U.stats.gdp)) * 100) });
+  if (o.invest) acts.push({ type: "spend", country: us, pct: Math.min(6, (o.invest / Math.max(1, U.stats.gdp)) * 100), label: `Investment in ${w.countries[them].name}` });
   if (o.liftSanctions && hasSanction(w, us, them)) acts.push({ type: "sanction", from: us, to: them, active: false });
   if (o.sell === "weapons") acts.push({ type: "stat", country: us, stat: "readiness", delta: -1 });
   if (o.support) for (const id of w.relationIds) if (id !== them && id !== us && getRelation(w, id, them) < 25 && getRelation(w, id, us) > 50) acts.push({ type: "relation", from: id, to: us, delta: -2 });

@@ -120,6 +120,7 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
   w.occupied = initialOccupation();
   generateRelations(w, { borders: BORDERS });
   initArmies(w);
+  w.debtBase = Object.fromEntries(Object.values(w.countries).map((c) => [c.id, c.stats.debt]));
   return w;
 }
 

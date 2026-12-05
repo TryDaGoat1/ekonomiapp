@@ -3,6 +3,7 @@
  * Körs varje speldag. Styrkan bygger på militär förmåga, beredskap, hållning, allierade och
  * utländskt stöd. All slump via världens RNG.
  */
+import { spendRaw } from "./treasury";
 import { armiesByProvince, armyPower } from "./armies";
 import { addNews } from "./actions";
 import { addDays, dayOfMonth, daysBetween } from "./date";
@@ -240,7 +241,7 @@ function monthlyWarEffects(w: WorldState, war: War) {
       const f = k === 0 ? 1 : 0.4;
       const occ = occupationShare(w, id);
       c.stats.gdpGrowth = clampStat("gdpGrowth", c.stats.gdpGrowth - (0.25 + occ * 2) * f);
-      c.stats.budgetBalance = clampStat("budgetBalance", c.stats.budgetBalance - 0.3 * f);
+      spendRaw(w, id, 0.3 * f, "War costs (monthly)");
       c.stats.readiness = clampStat("readiness", c.stats.readiness + 1.5 * f);
       // Samling kring flaggan de första månaderna, sedan krigströtthet (starkare i demokratier).
       const rally = months < 3 ? 1.5 : -(0.5 + (war.exhaustion![i] / 40) * (c.stats.democracy > 60 ? 1.5 : 0.7));

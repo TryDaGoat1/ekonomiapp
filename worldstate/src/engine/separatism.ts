@@ -87,7 +87,7 @@ function referendumDemand(w: WorldState, s: SeparatistInfo, m: MovementState) {
         { type: "news", headline: `${nm(w, p)} agrees to ${s.name} independence referendum`, body: `The vote will be held in four months.`, countries: [p], category: "politics", importance: 2 }] },
       { label: "Offer more autonomy", hint: "Costs money, lowers support for independence", actions: [
         { type: "movement", movement: s.id, support: -14, status: "suppressed", days: 540 },
-        { type: "stat", country: p, stat: "budgetBalance", delta: -0.2 },
+        { type: "spend", country: p, pct: 0.4, label: `Autonomy package for ${s.name}` },
         { type: "news", headline: `${nm(w, p)} offers ${s.name} expanded self-government`, body: `A new autonomy package devolves taxation and policing powers to ${s.name}.`, countries: [p], category: "politics", importance: 1 }] },
       { label: "Refuse and crack down", hint: "Keeps the region for now; stability and reputation suffer", actions: [
         { type: "movement", movement: s.id, support: 6, status: "suppressed", days: 365 },

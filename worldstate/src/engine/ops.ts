@@ -36,7 +36,7 @@ export function spyOp(w: WorldState, from: CountryId, to: CountryId, op: SpyOp):
   const ok = chance(w, Math.max(0.05, st.success - (op === "steal_tech" ? 0.12 : 0)));
   const exposed = chance(w, ok ? st.exposure : st.exposureIfFail);
   recordUsage(w, from, "spy", to);
-  const acts: unknown[] = [{ type: "stat", country: from, stat: "budgetBalance", delta: -st.costPct }];
+  const acts: unknown[] = [{ type: "spend", country: from, pct: st.costPct, label: `Covert operation against ${T.name}` }];
   let effect = "";
   if (ok) {
     switch (op) {
@@ -183,14 +183,17 @@ export function armyRecruit(w: WorldState, country: CountryId, sizeK?: number, a
   if (t.blocked) return { ok: false, error: t.blocked };
   const size = Math.min(sizeK ?? t.size, t.size);
   const a = createArmy(w, country, size, loc);
-  a.experience = 0; a.morale = 55; a.training = Math.max(10, (a.training ?? 50) - 15);
+  a.experience = 0; a.morale = 55 - t.fiscal.morale; a.training = Math.max(8, (a.training ?? 50) - 15 - t.fiscal.training);
+  // Sämre utrustning när kassan är tom (negativ vapenhjälp drar ned utrustningsvärdet).
+  if (t.fiscal.troops < 1) a.aid = -Math.round((1 - t.fiscal.troops) * 20);
   recordUsage(w, country, "recruit");
   applyAll(w, [
-    { type: "stat", country, stat: "budgetBalance", delta: -t.costPct }, { type: "stat", country, stat: "debt", delta: t.costPct },
+    { type: "spend", country, pct: t.costPct, label: `Raising ${a.name}` },
     { type: "stat", country, stat: "gdpGrowth", delta: -t.growth }, { type: "stat", country, stat: "approval", delta: -t.approval },
     { type: "stat", country, stat: "stability", delta: -t.stability }, { type: "stat", country, stat: "readiness", delta: -1 },
+    ...(t.neighbors ? (BORDERS[country] ?? []).filter((n) => w.countries[n]?.alive).map((n): EngineAction => ({ type: "relation", from: n, to: country, delta: -t.neighbors })) : []),
   ]);
-  return { ok: true, effect: `${a.name} raised at ${placeName(loc)}: ${Math.round(size)}k untrained recruits. Cost ${Math.round(t.costPct * 10) / 10}% of GDP; approval −${Math.round(t.approval * 10) / 10}` };
+  return { ok: true, effect: `${a.name} raised at ${placeName(loc)}: ${Math.round(size)}k untrained recruits. ${t.fiscal.troops < 1 ? ` (the treasury could only pay for ${Math.round(t.fiscal.troops * 100)}% of a full army)` : ""}. Cost ${Math.round(t.costPct * 10) / 10}% of GDP; approval −${Math.round(t.approval * 10) / 10}` };
 }
 
 export function armyMerge(w: WorldState, armyId: string, intoId: string): ApplyResult {
@@ -216,7 +219,7 @@ export function armyDisband(w: WorldState, armyId: string): ApplyResult {
   const a = w.armies.find((x) => x.id === armyId);
   if (!a) return { ok: false, error: "Unknown army" };
   w.armies = w.armies.filter((x) => x !== a);
-  applyAll(w, [{ type: "stat", country: a.owner, stat: "budgetBalance", delta: Math.min(0.5, a.size / Math.max(50, w.countries[a.owner].stats.gdp)) }]);
+  applyAll(w, [{ type: "spend", country: a.owner, pct: -Math.min(0.3, a.size / Math.max(80, w.countries[a.owner].stats.gdp)), label: `Demobilizing ${a.name}` }]);
   return { ok: true, effect: `${a.name} disbanded; ${Math.round(a.size)}k troops demobilized` };
 }
 
@@ -228,9 +231,10 @@ export function airStrike(w: WorldState, from: CountryId, to: CountryId): ApplyR
   recordUsage(w, from, "strike");
   const sFrom = sideOf(war, from) as 0 | 1;
   const acts: EngineAction[] = [
-    { type: "stat", country: from, stat: "budgetBalance", delta: -t.costPct },
+    { type: "spend", country: from, pct: t.costPct, label: `Air strikes on ${nm(w, to)}` },
     { type: "stat", country: from, stat: "readiness", delta: -t.readiness },
   ];
+  if (t.credibility) acts.push({ type: "credibility", country: from, delta: -t.credibility });
   war.exhaustion![sFrom] = Math.min(100, (war.exhaustion?.[sFrom] ?? 0) + 0.4);
   if (t.rally) war.exhaustion![(1 - sFrom) as 0 | 1] = Math.max(0, (war.exhaustion?.[1 - sFrom] ?? 0) - 1);
   const notes: string[] = [];
@@ -258,7 +262,7 @@ export function mobilize(w: WorldState, country: CountryId): ApplyResult {
   recordUsage(w, country, "mobilize");
   const acts: EngineAction[] = [
     { type: "stat", country, stat: "readiness", delta: t.readiness }, { type: "stat", country, stat: "gdpGrowth", delta: -t.growth },
-    { type: "stat", country, stat: "budgetBalance", delta: -t.costPct },
+    { type: "spend", country, pct: t.costPct, label: "Mobilizing the reserves" },
   ];
   if (t.approval) acts.push({ type: "stat", country, stat: "approval", delta: -t.approval });
   if (t.stability) acts.push({ type: "stat", country, stat: "stability", delta: -t.stability });

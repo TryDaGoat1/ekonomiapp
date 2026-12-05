@@ -279,6 +279,12 @@ export interface WorldState {
   deals?: Record<string, import("./supply").SupplyDeal>;
   /** Stora försörjningskriser (se crises.ts). */
   crises?: import("./crises").Crisis[];
+  /** Statskassan (se treasury.ts): spelarens kostnadslogg, skuld vid start, årsbudget och skuldkris. */
+  ledger?: import("./treasury").LedgerEntry[];
+  debtBase?: Record<CountryId, number>;
+  budget?: { passed?: ISODate; failed?: ISODate; last?: import("./treasury").BudgetPlan };
+  debtCrisis?: import("./treasury").DebtCrisis;
+  lowRoomMonths?: number;
   /** Spelarens läge vid årets början (för årskrönikan). */
   yearStart?: import("./review").YearSnapshot;
   /** Underrättelser: "A>B" → datum då A:s kunskap om B:s arméer upphör. */

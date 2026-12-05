@@ -7,6 +7,7 @@ import { addDays, daysBetween } from "./date";
 import { troopTarget } from "./armies";
 import { isAtWar } from "./relations";
 import { sideOf } from "./war";
+import { LEVEL_LABEL, fiscalFactors } from "./treasury";
 import type { CountryId, WorldState } from "./types";
 
 export type UsageKind = "recruit" | "strike" | "spy" | "mobilize" | "peace";
@@ -35,6 +36,13 @@ export interface Terms {
 }
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
+/** Rader som förklarar hur kassaläget påverkar ett beslut. */
+function fiscalLines(f: ReturnType<typeof fiscalFactors>, full?: number, size?: number): Consequence[] {
+  if (f.room.level === "healthy") return [];
+  const out: Consequence[] = [{ text: `Treasury ${LEVEL_LABEL[f.room.level].toLowerCase()} (${f.room.score}/100): everything costs ${Math.round((f.cost - 1) * 100)}% more`, tone: f.room.level === "broke" ? "bad" : "warn" }];
+  if (full && size && size < full) out.push({ text: `Only ${Math.round(size)}k instead of ${Math.round(full)}k troops, with poor training and equipment – we cannot afford more`, tone: "bad" });
+  return out;
+}
 const defending = (w: WorldState, c: CountryId) => w.wars.some((x) => x.defenders.includes(c));
 
 // ---------- Ny armé ----------
@@ -46,8 +54,10 @@ export function recruitTerms(w: WorldState, country: CountryId) {
   const n = usage(w, country, "recruit", 365);
   const troops = (w.armies ?? []).filter((a) => a.owner === country).reduce((s, a) => s + a.size, 0);
   const target = troopTarget(w, country);
-  const size = Math.max(2, Math.min(target * 0.12, c.stats.population * 8)) * (n >= 1 ? 0.7 : 1);
-  const costPct = ((size * 0.06) / Math.max(1, c.stats.gdp)) * 100 * (1 + n * 0.8);
+  const f = fiscalFactors(w, country);
+  const full = Math.max(2, Math.min(target * 0.12, c.stats.population * 8)) * (n >= 1 ? 0.7 : 1);
+  const size = Math.max(1, full * f.troops);
+  const costPct = ((size * 0.06) / Math.max(1, c.stats.gdp)) * 100 * (1 + n * 0.8) * f.cost;
   const growth = ((size * 1000) / Math.max(1, c.stats.population * 1e6)) * 100 * 2.5 * (1 + n);
   const def = defending(w, country);
   const approval = (3 + 3 * n) * (def ? 0.5 : 1);
@@ -57,7 +67,8 @@ export function recruitTerms(w: WorldState, country: CountryId) {
     const first = (w.usage?.[`${country}:recruit`] ?? []).filter((d) => daysBetween(d, w.date) < 365)[0];
     blocked = `We have already raised ${n} new armies this year. Training camps, officers and equipment cannot absorb another before ${first ? addDays(first, 365) : "next year"}.`;
   } else if (troops > target * 1.5) blocked = "Our manpower is exhausted – there are not enough fit, trained people left to form another army.";
-  return { n, size, costPct, growth, approval, stability, blocked };
+  const neighbors = def || isAtWar(w, country) ? 0 : 2;
+  return { n, size, full, costPct, growth, approval, stability, blocked, fiscal: f, neighbors };
 }
 
 export function recruitView(w: WorldState, country: CountryId): Terms {
@@ -72,6 +83,8 @@ export function recruitView(w: WorldState, country: CountryId): Terms {
       { text: `Economic growth −${r1(t.growth)} points: workers leave farms and factories`, tone: "bad" },
       { text: `Government approval −${r1(t.approval)} – conscription is unpopular${defending(w, country) ? " (less so while defending the homeland)" : ""}`, tone: "bad" },
       { text: `Stability −${r1(t.stability)}`, tone: "bad" },
+      ...fiscalLines(t.fiscal, t.full, t.size),
+      ...(t.neighbors ? [{ text: `Neighbors see a build-up in peacetime: relations −${t.neighbors}`, tone: "bad" as const }] : []),
       { text: "Recruits are untrained: low morale and no experience – weak in battle for months", tone: "warn" },
       { text: `At most ${MAX_NEW_ARMIES_PER_YEAR} new armies per year (${t.n} raised in the last 12 months)`, tone: "info" },
     ],
@@ -85,12 +98,13 @@ export const STRIKE_SOFT_LIMIT = 5;
 export function strikeTerms(w: WorldState, from: CountryId, to: CountryId) {
   const F = w.countries[from];
   const n = usage(w, from, "strike", 30);
-  const costPct = ((0.4 + F.stats.gdp * 0.0005) / Math.max(1, F.stats.gdp)) * 100 * (1 + 0.5 * n);
+  const f = fiscalFactors(w, from);
+  const costPct = ((0.4 + F.stats.gdp * 0.0005) / Math.max(1, F.stats.gdp)) * 100 * (1 + 0.5 * n) * f.cost;
   const hit = Math.max(0.1, Math.min(0.85, 0.4 + F.stats.tech / 250 - 0.07 * n));
-  const damage = n < STRIKE_SOFT_LIMIT ? 1 : 0.5 ** (n - STRIKE_SOFT_LIMIT + 1);
+  const damage = (n < STRIKE_SOFT_LIMIT ? 1 : 0.5 ** (n - STRIKE_SOFT_LIMIT + 1)) * (f.room.level === "broke" ? 0.6 : f.room.level === "strained" ? 0.85 : 1);
   const readiness = n < STRIKE_SOFT_LIMIT ? 0.5 : 2;
   const civilian = Math.min(0.6, 0.2 + 0.05 * n);
-  return { n, costPct, hit, damage, readiness, civilian, rally: n >= 3, war: w.wars.find((x) => sideOf(x, from) >= 0 && sideOf(x, to) >= 0 && sideOf(x, from) !== sideOf(x, to)) };
+  return { n, costPct, hit, damage, readiness, civilian, rally: n >= 3, fiscal: f, credibility: defending(w, from) ? 0 : 1, war: w.wars.find((x) => sideOf(x, from) >= 0 && sideOf(x, to) >= 0 && sideOf(x, from) !== sideOf(x, to)) };
 }
 
 export function strikeView(w: WorldState, from: CountryId, to: CountryId): Terms {
@@ -107,6 +121,9 @@ export function strikeView(w: WorldState, from: CountryId, to: CountryId): Terms
       { text: `${Math.round(t.civilian * 100)}% risk of civilian casualties: lost credibility and anger from their friends`, tone: "bad" },
       { text: `Military readiness −${t.readiness} (stockpiles)${t.n >= STRIKE_SOFT_LIMIT ? " – stockpiles are nearly empty" : ""}`, tone: "bad" },
       { text: "Our war exhaustion rises slightly", tone: "warn" },
+      ...(t.credibility ? [{ text: `Credibility −${t.credibility}: we are the side doing the bombing`, tone: "bad" as const }] : []),
+      ...fiscalLines(t.fiscal),
+      ...(t.fiscal.room.level === "broke" || t.fiscal.room.level === "strained" ? [{ text: "We cannot pay for enough precision munitions – less damage", tone: "bad" as const }] : []),
       ...(t.rally ? [{ text: "Their population rallies: their war exhaustion falls", tone: "bad" as const }] : []),
       { text: `${t.n} strike${t.n === 1 ? "" : "s"} in the last 30 days; after ${STRIKE_SOFT_LIMIT} they become far less effective and much more costly`, tone: "info" },
     ],
@@ -120,8 +137,10 @@ export function spyTerms(w: WorldState, from: CountryId, to: CountryId) {
   const F = w.countries[from], T = w.countries[to];
   const success = Math.max(0.08, Math.min(0.85, 0.5 + (F.stats.tech - T.stats.tech) / 150 - 0.07 * n - (T.stats.democracy < 30 ? 0.08 : 0)));
   const exposure = Math.min(0.9, 0.2 + 0.1 * n);
-  const costPct = 0.02 * (1 + n);
-  return { n, success, exposure, exposureIfFail: Math.min(0.95, 0.55 + 0.1 * n), costPct };
+  const f = fiscalFactors(w, from);
+  const costPct = 0.02 * (1 + n) * f.cost;
+  const poor = f.room.level === "broke" ? 0.12 : f.room.level === "strained" ? 0.05 : 0;
+  return { n, success: Math.max(0.05, success - poor), exposure, fiscal: f, exposureIfFail: Math.min(0.95, 0.55 + 0.1 * n), costPct };
 }
 
 export function spyView(w: WorldState, from: CountryId, to: CountryId, label: string): Terms {
@@ -136,6 +155,7 @@ export function spyView(w: WorldState, from: CountryId, to: CountryId, label: st
       { text: `${Math.round(t.exposure * 100)}% risk of exposure if it succeeds, ${Math.round(t.exposureIfFail * 100)}% if it fails`, tone: "bad" },
       { text: "If exposed: relations with them fall sharply, our credibility drops and it becomes world news", tone: "bad" },
       { text: `Costs ${r1(t.costPct)}% of GDP`, tone: "warn" },
+      ...fiscalLines(t.fiscal),
     ],
   };
 }
@@ -146,10 +166,11 @@ export function mobilizeTerms(w: WorldState, country: CountryId) {
   const n = usage(w, country, "mobilize", 365);
   const c = w.countries[country];
   const war = isAtWar(w, country);
-  const readiness = Math.max(0, Math.min(100 - c.stats.readiness, n === 0 ? 15 : n === 1 ? 6 : 2));
+  const f = fiscalFactors(w, country);
+  const readiness = Math.round(Math.max(0, Math.min(100 - c.stats.readiness, n === 0 ? 15 : n === 1 ? 6 : 2)) * (f.room.level === "broke" ? 0.5 : f.room.level === "strained" ? 0.75 : 1));
   return {
-    n, readiness,
-    growth: 0.4 * (1 + n), costPct: 0.3 * (1 + n),
+    n, readiness, fiscal: f,
+    growth: 0.4 * (1 + n), costPct: 0.3 * (1 + n) * f.cost,
     approval: (war ? 0 : 4) + 3 * n,
     stability: n,
     neighbors: war ? 0 : 3,
@@ -168,6 +189,8 @@ export function mobilizeView(w: WorldState, country: CountryId): Terms {
       ...(t.approval ? [{ text: `Government approval −${t.approval}`, tone: "bad" as const }] : []),
       ...(t.stability ? [{ text: `Stability −${t.stability}`, tone: "bad" as const }] : []),
       ...(t.neighbors ? [{ text: `Neighbors see a threat: relations −${t.neighbors}`, tone: "bad" as const }] : []),
+      ...fiscalLines(t.fiscal),
+      ...(t.fiscal.room.level === "broke" || t.fiscal.room.level === "strained" ? [{ text: "Not enough money for fuel, ammunition and pay – readiness gain is reduced", tone: "bad" as const }] : []),
     ],
   };
 }

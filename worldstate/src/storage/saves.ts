@@ -70,6 +70,7 @@ export function migrate(w: WorldState): WorldState {
   w.usage ??= {};
   w.intel ??= {};
   w.customMovements ??= [];
+  w.debtBase ??= Object.fromEntries(Object.values(w.countries).map((c) => [c.id, c.stats.debt]));
   w.schemaVersion = SCHEMA_VERSION;
   return w;
 }

@@ -14,6 +14,7 @@ import type { Dilemma, WorldState } from "./types";
 type Option = Dilemma["options"][number];
 const nm = (w: WorldState, id: string) => w.countries[id]?.name ?? id;
 const stat = (country: string, s: string, delta: number): EngineAction => ({ type: "stat", country, stat: s, delta });
+const cost = (country: string, pct: number, label: string): EngineAction => ({ type: "spend", country, pct, label });
 const rel = (from: string, to: string, delta: number, mutual = false): EngineAction => ({ type: "relation", from, to, delta, mutual, lasting: 0.6 });
 
 export function openDilemma(w: WorldState, key: string, title: string, text: string, options: Option[], defaultOption = options.length - 1, days = 30) {
@@ -53,8 +54,8 @@ function refugees(w: WorldState): boolean {
   if (!src) return false;
   openDilemma(w, "refugees", `Refugees arrive from ${nm(w, src)}`,
     `Tens of thousands of people are fleeing ${nm(w, src)} and gathering at our border. Aid agencies urge us to open the crossings.`, [
-      { label: "Open the border", hint: "Humanitarian credit, short-term cost, long-term labor supply", actions: [rel(src, p, 6), stat(p, "approval", -3), stat(p, "budgetBalance", -0.15), stat(p, "potentialGrowth", 0.05), { type: "credibility", country: p, delta: 3 }] },
-      { label: "Accept a quota", hint: "Balanced response", actions: [rel(src, p, 2), stat(p, "budgetBalance", -0.05)] },
+      { label: "Open the border", hint: "Humanitarian credit, short-term cost, long-term labor supply", actions: [rel(src, p, 6), stat(p, "approval", -3), cost(p, 0.3, "Open the border"), stat(p, "potentialGrowth", 0.05), { type: "credibility", country: p, delta: 3 }] },
+      { label: "Accept a quota", hint: "Balanced response", actions: [rel(src, p, 2), cost(p, 0.1, "Accept a quota")] },
       { label: "Close the border", hint: "Popular at home, criticized abroad", actions: [rel(src, p, -5), stat(p, "approval", 2), { type: "credibility", country: p, delta: -2 }] },
     ], 1);
   return true;
@@ -65,7 +66,7 @@ function strike(w: WorldState): boolean {
   if (c.stats.inflation < 4 && c.stats.unemployment < 7) return false;
   openDilemma(w, "strike", "Nationwide general strike announced",
     `Unions are calling a general strike over ${c.stats.inflation >= 4 ? "rising living costs" : "job losses"}. Ports, rail and hospitals will be affected.`, [
-      { label: "Meet their wage demands", hint: "Ends the strike; adds inflation and spending", actions: [stat(c.id, "approval", 4), stat(c.id, "inflation", 0.5), stat(c.id, "budgetBalance", -0.2)] },
+      { label: "Meet their wage demands", hint: "Ends the strike; adds inflation and spending", actions: [stat(c.id, "approval", 4), stat(c.id, "inflation", 0.5), cost(c.id, 0.4, "Meet their wage demands")] },
       { label: "Negotiate a compromise", hint: "Partial settlement", actions: [stat(c.id, "approval", 1), stat(c.id, "inflation", 0.2), stat(c.id, "gdpGrowth", -0.1)] },
       { label: "Hold firm", hint: "Fiscal discipline; unrest and lost output", actions: [stat(c.id, "approval", -4), stat(c.id, "stability", -3), stat(c.id, "gdpGrowth", -0.3)] },
     ], 1);
@@ -110,8 +111,8 @@ function armsRequest(w: WorldState): boolean {
   const enemy = sideOf(war, friend) === 0 ? war.defenders[0] : war.attackers[0];
   openDilemma(w, `arms_${war.id}`, `${nm(w, friend)} asks for weapons`,
     `${nm(w, friend)} is fighting ${nm(w, enemy)} and has formally requested air defense systems, artillery ammunition and financial support from us.`, [
-      { label: "Send weapons and money", hint: "Strengthens them at the front; angers their enemy", actions: [{ type: "war_support", country: p, supports: friend, active: true }, rel(friend, p, 10), rel(enemy, p, -12), stat(p, "budgetBalance", -0.25), stat(p, "readiness", -2)] },
-      { label: "Humanitarian aid only", hint: "Goodwill without escalation", actions: [rel(friend, p, 3), stat(p, "budgetBalance", -0.05)] },
+      { label: "Send weapons and money", hint: "Strengthens them at the front; angers their enemy", actions: [{ type: "war_support", country: p, supports: friend, active: true }, rel(friend, p, 10), rel(enemy, p, -12), cost(p, 0.5, "Send weapons and money"), stat(p, "readiness", -2)] },
+      { label: "Humanitarian aid only", hint: "Goodwill without escalation", actions: [rel(friend, p, 3), cost(p, 0.1, "Humanitarian aid only")] },
       { label: "Stay out of it", hint: "No risk; they will remember", actions: [rel(friend, p, -6)] },
     ], 1);
   return true;
@@ -133,8 +134,8 @@ function energy(w: WorldState): boolean {
   if (c.stats.energySecurity > 60) return false;
   openDilemma(w, "energy", "Energy prices spike",
     `Electricity and fuel prices have jumped by a third after supply disruptions abroad. Households and industry are calling for help.`, [
-      { label: "Subsidize energy bills", hint: "Popular but expensive", actions: [stat(c.id, "approval", 3), stat(c.id, "budgetBalance", -0.5), stat(c.id, "inflation", -0.3)] },
-      { label: "Fast-track domestic energy", hint: "Investment for long-term security", actions: [stat(c.id, "budgetBalance", -0.3), { type: "schedule", days: 540, title: "New energy capacity online", actions: [stat(c.id, "energySecurity", 10)] }] },
+      { label: "Subsidize energy bills", hint: "Popular but expensive", actions: [stat(c.id, "approval", 3), cost(c.id, 1, "Subsidize energy bills"), stat(c.id, "inflation", -0.3)] },
+      { label: "Fast-track domestic energy", hint: "Investment for long-term security", actions: [cost(c.id, 0.6, "Fast-track domestic energy"), { type: "schedule", days: 540, title: "New energy capacity online", actions: [stat(c.id, "energySecurity", 10)] }] },
       { label: "Let the market adjust", hint: "No cost; inflation and anger", actions: [stat(c.id, "approval", -4), stat(c.id, "inflation", 0.8)] },
     ], 2);
   return true;
@@ -149,7 +150,7 @@ function cyber(w: WorldState): boolean {
     `Hackers disrupted our payment systems and a regional power grid for two days. Intelligence agencies attribute the attack to groups tied to ${nm(w, f)}.`, [
       { label: "Retaliate in kind", hint: "Deterrence; risk of escalation", actions: [rel(f, p, -6, true), stat(p, "approval", 2), stat(f, "stability", -1)] },
       { label: "Impose sanctions", hint: "Economic pressure", actions: [{ type: "sanction", from: p, to: f, active: true }, rel(f, p, -5)] },
-      { label: "Invest in cyber defense", hint: "Costs money, reduces future damage", actions: [stat(p, "budgetBalance", -0.1), stat(p, "tech", 1), stat(p, "stability", -1)] },
+      { label: "Invest in cyber defense", hint: "Costs money, reduces future damage", actions: [cost(p, 0.2, "Invest in cyber defense"), stat(p, "tech", 1), stat(p, "stability", -1)] },
     ], 2);
   return true;
 }
@@ -190,7 +191,7 @@ function mediation(w: WorldState): boolean {
   const a = war.attackers[0], b = war.defenders[0];
   openDilemma(w, `mediate_${war.id}`, `Both sides ask us to mediate`,
     `${nm(w, a)} and ${nm(w, b)} have each signalled that they would accept us as a neutral mediator in the ${war.name}. Hosting talks raises our profile but ties us to the outcome.`, [
-      { label: "Host peace talks", hint: "Prestige and goodwill; costs if the talks fail", actions: [rel(a, p, 3), rel(b, p, 3), { type: "credibility", country: p, delta: 4 }, stat(p, "budgetBalance", -0.03)] },
+      { label: "Host peace talks", hint: "Prestige and goodwill; costs if the talks fail", actions: [rel(a, p, 3), rel(b, p, 3), { type: "credibility", country: p, delta: 4 }, cost(p, 0.06, "Host peace talks")] },
       { label: "Decline politely", hint: "No risk, no gain", actions: [] },
     ], 1, 20);
   return true;
@@ -231,7 +232,7 @@ function disasterAid(w: WorldState): boolean {
   const c = hit.countries[0];
   openDilemma(w, `aid_${c}`, `${nm(w, c)} appeals for disaster relief`,
     `After the disaster ("${hit.headline}"), the government of ${nm(w, c)} has asked friendly nations for rescue teams, tents and money.`, [
-      { label: "Send rescue teams and money", hint: "Strong goodwill; small cost", actions: [rel(c, p, 8), stat(p, "budgetBalance", -0.05), { type: "credibility", country: p, delta: 2 }] },
+      { label: "Send rescue teams and money", hint: "Strong goodwill; small cost", actions: [rel(c, p, 8), cost(p, 0.1, "Send rescue teams and money"), { type: "credibility", country: p, delta: 2 }] },
       { label: "Send a token donation", hint: "Some goodwill", actions: [rel(c, p, 2)] },
       { label: "Do nothing", hint: "They notice", actions: [rel(c, p, -2)] },
     ], 1, 15);
@@ -269,7 +270,7 @@ function summitHost(w: WorldState): boolean {
   if (w.countries[p].stats.stability < 40) return false;
   openDilemma(w, "summit", "Invitation to host an international summit",
     "Several governments propose that we host next year's summit on trade and security. It is a chance to shape the agenda, but security and logistics are expensive.", [
-      { label: "Host the summit", hint: "Prestige and better relations; costs money", actions: [...friends(w, 50).slice(0, 6).map((id) => rel(id, p, 3)), { type: "credibility", country: p, delta: 3 }, stat(p, "budgetBalance", -0.1), stat(p, "approval", 2)] },
+      { label: "Host the summit", hint: "Prestige and better relations; costs money", actions: [...friends(w, 50).slice(0, 6).map((id) => rel(id, p, 3)), { type: "credibility", country: p, delta: 3 }, cost(p, 0.2, "Host the summit"), stat(p, "approval", 2)] },
       { label: "Decline", hint: "Saves money", actions: [] },
     ], 1, 20);
   return true;

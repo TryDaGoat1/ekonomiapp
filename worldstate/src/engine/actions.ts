@@ -7,6 +7,7 @@ import { mobilize, airStrike, armyDisband, armyMerge, armyMove, armyOrder, armyR
 import { castVote, startVote } from "./alliances";
 import { chooseCrisis } from "./crises";
 import { setSupplyLine, type Resource } from "./supply";
+import { applyMeasure, defaultOnDebt, loanTalk, proposeBudget, spendRaw } from "./treasury";
 import { parseOffer, talk } from "./talks";
 import { z } from "zod";
 import { addDays } from "./date";
@@ -60,6 +61,11 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("supply_set"), resource: z.enum(["oil", "gas", "grain", "chips"]), from: Id, share: z.number().int().min(0).max(100) }),
     z.object({ type: z.literal("crisis_choose"), crisis: z.string().max(40), option: z.enum(["ride", "reserves", "reroute"]) }),
     z.object({ type: z.literal("supply_talk"), crisis: z.string().max(40), partner: Id, resource: z.enum(["oil", "gas", "grain", "chips"]), text: z.string().max(600) }),
+    z.object({ type: z.literal("spend"), country: Id, pct: z.number().min(-60).max(30), label: z.string().max(120) }),
+    z.object({ type: z.literal("budget_propose"), tax: z.number(), welfare: z.number(), defense: z.number(), invest: z.number(), regional: z.boolean().optional(), confidence: z.boolean().optional() }),
+    z.object({ type: z.literal("debt_measure"), measure: z.string().max(20) }),
+    z.object({ type: z.literal("debt_loan_talk"), lender: Id, text: z.string().max(600) }),
+    z.object({ type: z.literal("debt_default") }),
     z.object({ type: z.literal("spy_op"), from: Id, to: Id, op: z.enum(["intel", "sabotage", "unrest", "propaganda", "steal_tech", "cyber"]) }),
     z.object({ type: z.literal("air_strike"), from: Id, to: Id }),
     z.object({ type: z.literal("peace_offer"), from: Id, to: Id, terms: z.enum(["white", "status_quo", "demand", "concede"]) }),
@@ -103,6 +109,11 @@ export type EngineAction =
   | { type: "supply_set"; resource: Resource; from: string; share: number }
   | { type: "crisis_choose"; crisis: string; option: "ride" | "reserves" | "reroute" }
   | { type: "supply_talk"; crisis: string; partner: string; resource: Resource; text: string }
+  | { type: "spend"; country: string; pct: number; label: string }
+  | { type: "budget_propose"; tax: number; welfare: number; defense: number; invest: number; regional?: boolean; confidence?: boolean }
+  | { type: "debt_measure"; measure: string }
+  | { type: "debt_loan_talk"; lender: string; text: string }
+  | { type: "debt_default" }
   | { type: "spy_op"; from: string; to: string; op: "intel" | "sabotage" | "unrest" | "propaganda" | "steal_tech" | "cyber" }
   | { type: "air_strike"; from: string; to: string }
   | { type: "peace_offer"; from: string; to: string; terms: "white" | "status_quo" | "demand" | "concede" }
@@ -280,6 +291,11 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
       }
       return r.ok ? { ok: true, effect: r.effect } : fail(r.error!);
     }
+    case "spend": { const e = spendRaw(w, a.country, a.pct, a.label); return e ? { ok: true, effect: e } : fail("Unknown country"); }
+    case "budget_propose": { const r = proposeBudget(w, a); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "debt_measure": { const r = applyMeasure(w, a.measure); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
+    case "debt_loan_talk": { const r = loanTalk(w, a.lender, a.text); return r.ok ? { ok: true, effect: r.effect ?? r.reply } : fail(r.error!); }
+    case "debt_default": { const r = defaultOnDebt(w); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "crisis_choose": { const r = chooseCrisis(w, a.crisis, a.option); return r.ok ? { ok: true, effect: r.effect } : fail(r.error!); }
     case "supply_talk": {
       const c = (w.crises ?? []).find((x) => x.id === a.crisis && x.status !== "ended");

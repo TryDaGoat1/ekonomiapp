@@ -177,7 +177,9 @@ export function monthlyImpact(w: WorldState, c: Crisis): { stat: string; delta: 
 export function monthlyCrisisEffects(w: WorldState) {
   for (const c of open(w)) {
     if (c.status === "choice") { c.status = "active"; c.choice = "ride"; } // obesvarat val = rida ut
-    const acts = monthlyImpact(w, c).map((x): EngineAction => ({ type: "stat", country: w.playerId, stat: x.stat, delta: Math.max(-4, Math.min(4, x.delta)) }));
+    const acts = monthlyImpact(w, c).map((x): EngineAction => x.stat === "budgetBalance"
+      ? { type: "spend", country: w.playerId, pct: Math.min(3, -x.delta), label: `Crisis: higher ${c.resources.join("/")} import prices` }
+      : { type: "stat", country: w.playerId, stat: x.stat, delta: Math.max(-4, Math.min(4, x.delta)) });
     applyAll(w, acts);
   }
 }
@@ -189,7 +191,7 @@ export function chooseCrisis(w: WorldState, id: string, option: CrisisChoice): {
   if (option === "reserves") {
     if (c.reserveUntil) return { ok: false, error: "The emergency reserves are already in use" };
     c.reserveUntil = addDays(w.date, c.resources.includes("chips") ? 45 : 60);
-    applyAll(w, [{ type: "stat", country: w.playerId, stat: "budgetBalance", delta: -0.4 }]);
+    applyAll(w, [{ type: "spend", country: w.playerId, pct: 0.4, label: "Emergency reserves released" }]);
   }
   if (c.status === "choice") c.status = "active";
   c.choice = option === "reserves" ? c.choice ?? "reroute" : option;

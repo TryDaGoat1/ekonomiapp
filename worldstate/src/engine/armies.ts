@@ -258,7 +258,7 @@ function rest(w: WorldState, a: Army) {
   const ex = war ? (war.exhaustion?.[sideOf(war, a.owner) as 0 | 1] ?? 0) : 0;
   const cap = war ? Math.max(45, 82 - ex * 0.35) : 85;
   if (a.morale < cap) a.morale = Math.min(cap, a.morale + 0.35 * (supplyOf(w, a) / 100));
-  a.aid = a.aid ? Math.max(0, a.aid - 0.05) : a.aid;
+  a.aid = a.aid ? (a.aid > 0 ? Math.max(0, a.aid - 0.05) : Math.min(0, a.aid + 0.04)) : a.aid;
 }
 
 /** Förstärkningar mot målstyrkan; länder utan armé får en ny vid huvudstaden. */

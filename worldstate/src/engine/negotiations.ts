@@ -80,7 +80,7 @@ function resolve(w: WorldState, n: Negotiation, reasonsBy: Record<string, string
 
 function counterCost(w: WorldState, n: Negotiation): NonNullable<Negotiation["counterTerms"]> {
   const options: NonNullable<Negotiation["counterTerms"]>[] = [
-    { description: "financial assistance and investment guarantees (budget −0.4% of GDP)", cost: [{ stat: "budgetBalance", delta: -0.4 }] },
+    { description: "financial assistance and investment guarantees (one-off 1.2% of GDP)", cost: [{ stat: "budgetBalance", delta: -0.4 }] },
     { description: "market-access concessions for their exporters (trend growth −0.1 pp, approval −2)", cost: [{ stat: "potentialGrowth", delta: -0.1 }, { stat: "approval", delta: -2 }] },
     { description: "a larger share of joint defense costs (defense budget +0.3% of GDP)", cost: [{ stat: "defenseSpending", delta: 0.3 }, { stat: "budgetBalance", delta: -0.3 }] },
   ];
@@ -90,7 +90,9 @@ function counterCost(w: WorldState, n: Negotiation): NonNullable<Negotiation["co
 
 export function acceptCounter(w: WorldState, n: Negotiation): NegotiationOutcome {
   if (n.status !== "countered" || !n.counterTerms) return { negotiation: n, message: "No counter-proposal pending.", concluded: false, needsPlayer: false };
-  applyAll(w, n.counterTerms.cost.map((c) => ({ type: "stat", country: n.proposer, stat: c.stat, delta: c.delta })));
+  applyAll(w, n.counterTerms.cost.map((c): EngineAction => c.stat === "budgetBalance" && c.delta <= -0.4
+    ? { type: "spend", country: n.proposer, pct: 1.2, label: "Financial assistance from a negotiation" }
+    : { type: "stat", country: n.proposer, stat: c.stat, delta: c.delta }));
   n.history.push({ date: w.date, party: n.proposer, text: "Accepted the counter-proposal" });
   const parties = n.parties.filter((p) => w.countries[p]?.alive && n.responses[p] !== "reject");
   return conclude(w, n, parties);

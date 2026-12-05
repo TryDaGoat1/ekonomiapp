@@ -16,6 +16,8 @@ import { provincePoint, visibleArmies } from "@/engine/armies";
 import { asset } from "./geo";
 
 export interface MapViewProps {
+  /** Glob (standard) eller platt karta. */
+  projection?: "globe" | "flat";
   world: WorldState;
   rev: number;
   mode: MapMode;
@@ -84,6 +86,13 @@ export default function MapView(p: MapViewProps) {
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
   const markers = useRef(new Map<string, { m: import("maplibre-gl").Marker; el: HTMLButtonElement; key: string }>());
 
+  // Byt projektion när inställningen ändras.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    map.setProjection({ type: p.projection === "flat" ? "mercator" : "globe" });
+  }, [p.projection, ready]);
+
   // Skapa kartan en gång.
   useEffect(() => {
     let cancelled = false;
@@ -113,7 +122,7 @@ export default function MapView(p: MapViewProps) {
         renderWorldCopies: false,
         style: {
           version: 8,
-          projection: { type: "globe" },
+          projection: { type: props.current.projection === "flat" ? "mercator" : "globe" },
           glyphs: "wsglyph://{fontstack}/{range}",
           sky: { "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.6, 4, 0] },
           sources: {
@@ -130,7 +139,7 @@ export default function MapView(p: MapViewProps) {
             { id: "occupied-other", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch-other", "fill-opacity": st("occx", 0.7, 0) as never } },
             { id: "hover", type: "fill", source: "provinces", paint: { "fill-color": "#ffffff", "fill-opacity": st("hov", 0.1, 0) as never } },
             { id: "province-lines", type: "line", source: "borders", filter: ["!=", ["get", "b"], "~"], paint: {
-              "line-color": "#0e1822", "line-width": 0.6,
+              "line-color": MAP.border, "line-width": 0.5,
               "line-opacity": ["interpolate", ["linear"], ["zoom"], 2.2, 0, 3.5, ["case", ["==", ["feature-state", "nat"], 1], 0, 0.55]] as never } },
             { id: "coast", type: "line", source: "borders", filter: ["==", ["get", "b"], "~"], paint: { "line-color": MAP.coast, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.5, 6, 1.2] } },
             { id: "borders", type: "line", source: "borders", filter: ["!=", ["get", "b"], "~"], paint: { "line-color": MAP.border, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.6, 6, 1.6], "line-opacity": st("nat", 1, 0) as never } },

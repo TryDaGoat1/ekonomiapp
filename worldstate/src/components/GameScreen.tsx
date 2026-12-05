@@ -8,6 +8,7 @@ import { Icon, IconButton, cx } from "@/ui/primitives";
 import AdvisorPanel from "./AdvisorPanel";
 import BreakingNews from "./BreakingNews";
 import WorldHeadline from "./WorldHeadline";
+import { loadSettings } from "./SettingsForm";
 import DilemmaModal from "./DilemmaModal";
 import ArmyModal from "./ArmyModal";
 import CountryPanel from "./CountryPanel";
@@ -22,6 +23,7 @@ const INTERVAL: Record<number, number> = { 0.5: 3000, 1: 1600, 2: 800, 5: 250, 1
 
 function useGameLoop() {
   const paused = useGame((s) => s.paused), speed = useGame((s) => s.speed), tick = useGame((s) => s.tick);
+  useEffect(() => { useGame.setState({ projection: loadSettings().projection }); }, []);
   useEffect(() => {
     if (paused) return;
     const id = setInterval(tick, INTERVAL[speed]);
@@ -66,7 +68,7 @@ export default function GameScreen() {
         ) : <Rail side="left" label={t("panel.country")} icon="flag" onClick={() => g.togglePanel("left")} />}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative min-h-0 flex-1">
-            <MapView world={w} rev={g.rev} mode={g.mapMode} focus={g.focus ?? w.playerId} perspective={g.perspective}
+            <MapView world={w} rev={g.rev} projection={g.projection} mode={g.mapMode} focus={g.focus ?? w.playerId} perspective={g.perspective}
               selected={g.selected} highlight={g.highlight} onSelect={(id) => { g.select(id); if (id && g.mapMode === "diplomatic") g.setFocus(id); }}
               flyTo={g.fly?.id} flyKey={g.fly?.n} onLegend={setLegend}
               onArmy={g.showArmy} armyId={g.armyId} moveArmy={g.moveArmy} onProvincePick={g.pickProvince} />

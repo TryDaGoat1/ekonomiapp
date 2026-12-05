@@ -1,5 +1,23 @@
 # Ändringslogg
 
+## 0.7.0 – 2026-12-05
+- **Uteslutning ur allianser**: medlemmarna följer hur vi sköter oss (anfallskrig – värst mot en medlem –,
+  nedröstade förslag, misstroende medlemmar, låg trovärdighet, sanktioner mot medlemmar). Ställningen visas i
+  Alliansfliken. Vid dålig ställning varnar de först; fortsätter det röstar de om att utesluta oss
+  (två tredjedelar). Vi får inte rösta i vår egen sak.
+- **Frivilliga omröstningar**: andras förslag dyker inte längre upp i chatten med knappar; de syns i Alliansfliken
+  (med en siffra på fliken) och man röstar om man vill.
+- **Tidstakt**: 0,5x är nytt; 1x och 2x går långsammare (3,0 / 1,6 / 0,8 s per dag vid 0,5x / 1x / 2x).
+- **Stora händelser**: pandemin är borttagen. Nya: historiska försoningar, jättelika handelsavtal, rymdbragder,
+  fyndigheter, stormaktstoppmöten, cyberattacker, regeringskriser, flyktingvågor, gränsstrider, vapenaffärer,
+  vapenprov och mästerskap, samt globala skeenden (oljechock, finanskris, högkonjunktur, matkris, klimatavtal).
+  Nya allianser och nya krig visas som en världsnyhetsruta överst som inte pausar och försvinner av sig själv –
+  högst en ruta per 35 speldagar.
+- **Mer att göra**: åtta nya beslutssituationer (medling, utländsk bas, uppköp av kritisk infrastruktur,
+  katastrofhjälp, fängslad medborgare, asyl, toppmöte, handelspartnerskap) och val dyker upp ungefär dubbelt så ofta.
+- **Karta**: ljusa, färgstarka länder, ljusblått hav och mörka etiketter. Ny inställning: glob (standard) eller
+  platt karta – sparas i webbläsaren.
+
 ## 0.6.0 – 2026-12-05
 - **Färre pauser**: spelet pausar bara när något avgörande händer oss (krig mot oss, huvudstaden faller). Strider,
   nyheter och beslut pausar inte; beslutssituationer visas i en ruta i hörnet medan tiden går.

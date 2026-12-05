@@ -25,7 +25,10 @@ Förhandlingar tar tid (möten), motbud kostar spelaren något.
 
 ## Allianser och omröstningar
 Allianser har en egen flik. Medlemmar kan föreslå beslut som röstas om i tio dagar:
-krig, inval och uteslutning kräver konsensus (inga nej-röster), sanktioner två tredjedelar, övrigt enkel majoritet.
+krig och inval kräver konsensus (inga nej-röster), sanktioner och uteslutning två tredjedelar, övrigt enkel majoritet.
+Röstning är frivillig; förslagen syns i Alliansfliken. Medlemmarna håller koll på vår ställning (anfallskrig,
+nedröstade förslag, misstro, trovärdighet, sanktioner mot medlemmar): först en varning, sedan en omröstning om
+uteslutning där vi inte får rösta.
 Militära beslut bara i försvarsallianser. Datorstyrda medlemmar röstar efter relationer, hot, kärnvapen, demokrati och
 egen krigsbörda – spelaren kan påverka genom att förbättra relationerna innan omröstningen stänger.
 Datorstyrda stater med en gemensam, starkare fiende bildar regionala allianser och kan bjuda in spelaren.
@@ -60,7 +63,10 @@ tillåter ofta folkomröstningar; auktoritära stater slår ned rörelser, vilke
 ## Krig och kriser
 Krigsförklaring kräver bekräftelse. Allierade med försvarsplikt ansluter om lojaliteten
 räcker, annars tappar de trovärdighet. Demokratier sanktionerar angriparen.
-Händelser: val, katastrofer, incidenter, ekonomiska chocker, protester, kupper, fredssamtal.
+Händelser: val, katastrofer, incidenter, ekonomiska chocker, protester, kupper, fredssamtal, försoningar,
+handelsavtal, rymdbragder, fyndigheter, toppmöten, cyberattacker, regeringskriser, flyktingvågor, gränsstrider,
+vapenaffärer och vapenprov. Ingen sjukdom/pandemi. Stora världshändelser som inte rör oss visas som en ruta utan paus,
+högst en per 35 dagar; det som rör oss går till rådgivaren.
 
 ## Ingen spelifiering
 Inga poäng, nivåer eller belöningar – bara konsekvenser i världen.

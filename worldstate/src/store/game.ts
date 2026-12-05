@@ -21,6 +21,8 @@ interface GameStore {
   rev: number;
   paused: boolean;
   speed: Speed;
+  /** Kartans projektion (inställning, sparas i webbläsaren). */
+  projection: "globe" | "flat";
   selected: string | null;
   focus: string | null;
   mapMode: MapMode;
@@ -76,7 +78,7 @@ interface GameStore {
 const MAX_TICK_REPORT_MSGS = 3;
 
 export const useGame = create<GameStore>((set, get) => ({
-  screen: "menu", world: null, rev: 0, paused: true, speed: 1, selected: null, focus: null,
+  screen: "menu", world: null, rev: 0, paused: true, speed: 1, projection: "globe", selected: null, focus: null,
   mapMode: "political", perspective: "them", panels: { left: true, right: true, bottom: true },
   sheet: null, newsDetail: null, highlight: [], busy: false, unread: 0, menuOpen: false, lastAutosave: null, fly: null,
   breaking: [], headline: null, dilemmaId: null, advisorTab: "chat",

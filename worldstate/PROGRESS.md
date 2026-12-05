@@ -1,5 +1,13 @@
 # Status
 
+## Testat och fungerar (0.7)
+- 89 enhetstester gröna (nytt: anfall på en medlem ger dålig ställning, varning före uteslutningsomröstning,
+  spelaren kan inte rösta om sig själv, omröstningen går igenom med två tredjedelar, inga pandemier,
+  världsnyhetsrutor minst 35 dagar isär och aldrig om oss, fler beslut per år, ingen varning för en skötsam spelare).
+- Webbläsartest 1280 px och 390 px gröna (inklusive nya hastighetsknappar).
+- Manuellt (1280 px): platt karta via inställningar sparas efter omladdning; världsnyhetsruta visas medan tiden går;
+  ny beslutssituation (uppköp av hamn) visas. Samma kontroll i 390 px: platt karta och världsnyhetsruta fungerar.
+
 ## Testat och fungerar (0.6)
 - 84 enhetstester gröna (nytt: högst två arméer per år med stigande kostnad, flyganfall blir sämre och dyrare efter
   fem, mobilisering ger mindre andra gången, upprepade fredsbud sänker oddsen, rådgivaren kräver bekräftelse,

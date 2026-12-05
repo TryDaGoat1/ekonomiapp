@@ -79,5 +79,8 @@ export const en = {
   "settings.autoPause.major": "Only critical events for us (war declared, capital falls)",
   "settings.autoPause.important": "Critical and major events involving us",
   "settings.language": "Language",
+  "settings.map": "Map",
+  "settings.map.globe": "Globe",
+  "settings.map.flat": "Flat map",
 } as const;
 export type MessageKey = keyof typeof en;

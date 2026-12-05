@@ -70,7 +70,7 @@ function resourceDiscovery(w: WorldState) {
   const res = pick(w, ["vast offshore gas field", "major oil reserve", "large lithium deposit", "rare-earth deposit", "giant copper find"]);
   const energy = /gas|oil/.test(res);
   applyAll(w, [stat(c.id, "potentialGrowth", 0.4), stat(c.id, "gdpGrowth", 0.5), ...(energy ? [stat(c.id, "energySecurity", 8)] : [])]);
-  report(w, { headline: `${c.name} discovers ${res}`, body: `Geologists confirmed a ${res.replace(/^(vast|major|large|giant) /, "")} in ${c.name} that could transform its economy within a decade. Foreign investors are already lining up.`, countries: [c.id], category: "economy", major: big(c) || c.stats.gdp > 200, consequences: ["Long-term growth up", ...(energy ? ["Energy security up"] : [])] });
+  report(w, { headline: `${c.name} discovers ${res}`, body: `Geologists confirmed a ${res.replace(/^(vast|major|large|giant) /, "")} in ${c.name} that could transform its economy within a decade. Foreign investors are already lining up.`, countries: [c.id], category: "economy", major: big(c), consequences: ["Long-term growth up", ...(energy ? ["Energy security up"] : [])] });
 }
 
 function summit(w: WorldState) {
@@ -97,7 +97,7 @@ function megaEvent(w: WorldState) {
   if (!c) return;
   const ev = pick(w, ["the Olympic Games", "the football World Cup", "a World Expo", "the Winter Olympics"]);
   applyAll(w, [stat(c.id, "approval", 3), stat(c.id, "gdpGrowth", 0.2), stat(c.id, "budgetBalance", -0.3)]);
-  report(w, { headline: `${c.name} wins the bid to host ${ev}`, body: `The decision sparked celebrations in ${c.name}. Critics warned of the cost; supporters expect tourism and investment.`, countries: [c.id], category: "society", major: big(c), consequences: ["Approval +3", "Some cost for the budget"] });
+  report(w, { headline: `${c.name} wins the bid to host ${ev}`, body: `The decision sparked celebrations in ${c.name}. Critics warned of the cost; supporters expect tourism and investment.`, countries: [c.id], category: "society", major: false, consequences: ["Approval +3", "Some cost for the budget"] });
 }
 
 function armsDeal(w: WorldState) {

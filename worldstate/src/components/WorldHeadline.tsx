@@ -41,7 +41,7 @@ export default function WorldHeadline() {
         </div>
         <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
           <span className="text-[11px] text-ink-3">{t("news.simulated")}</span>
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2 whitespace-nowrap">
             <Button onClick={show}>{t("breaking.show")}</Button>
             <Button variant="ghost" onClick={close}>{t("headline.dismiss")}</Button>
           </div>

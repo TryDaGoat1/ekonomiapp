@@ -16,20 +16,21 @@ export const MAP_MODES: { id: MapMode; label: string; ready: boolean }[] = [
 
 /** Kartans färger (MapLibre kräver konkreta färgvärden; de speglar tokens i globals.css). */
 export const MAP = {
-  space: "#05080c", ocean: "#0b121a", land: "#1d2631", unowned: "#20252b",
-  border: "#0b121a", coast: "#2a3a4c", accent: "#5aa9e6", select: "#e8eef4", label: "#9fb0c2", halo: "#071018",
+  space: "#05080c", ocean: "#7fb8e0", land: "#c9ced3", unowned: "#c9ced3",
+  border: "#1d2732", coast: "#3d6f96", accent: "#1f5fc4", select: "#ffffff", label: "#141c24", halo: "#f4f6f8", player: "#2563c9", neutral: "#9aa3ac",
 };
 
-const POLITICAL = ["#2b3a49", "#33423a", "#463e33", "#3d3549", "#4a3838", "#2f444a", "#3f4633", "#423a4c", "#37404f"];
+// Ljusa, mättade landsfärger (inga blåa – blått är havet och spelarens land).
+const POLITICAL = ["#e07a5f", "#f2c14e", "#7fb069", "#b483c9", "#f0965a", "#5fb8a3", "#d9cf5b", "#d47a9b", "#9c92dc"];
 
 export const RELATION_COLORS: Record<string, string> = {
-  enemies: "#8c2a2f", hostile: "#a6503a", tense: "#9c7a3c", neutral: "#46505d",
-  friendly: "#3d7a64", allied: "#2f7ea6", deep: "#3d63c4", integrated: "#7b5fd4",
+  enemies: "#c0392b", hostile: "#e0704f", tense: "#e8b84b", neutral: "#9aa3ac",
+  friendly: "#5cb88a", allied: "#2f9a9a", deep: "#4467d8", integrated: "#8a5fd8",
 };
 
-const SEQ = ["#17222d", "#1b3446", "#1f4a63", "#246382", "#2d7fa3", "#4aa0c4"];
-const STAB = ["#8c2a2f", "#a6503a", "#9c7a3c", "#5b7d58", "#3d7a64"];
-const BLOC_COLORS = ["#2f6fa8", "#a6463d", "#3d8a6a", "#9c7a3c", "#6b54b8", "#2f8c8c", "#a35a8c", "#7c8a3c"];
+const SEQ = ["#f5ebc0", "#f2d17f", "#ebab5c", "#e08147", "#c9573a", "#9e3633"];
+const STAB = ["#c0392b", "#e0704f", "#e8b84b", "#9ccf6a", "#4fb37a"];
+const BLOC_COLORS = ["#3a6fd5", "#e0524f", "#3fb68b", "#e8a73b", "#8a63d2", "#2fb0b0", "#d2639f", "#9bb03c"];
 
 export interface LegendItem { color: string; label: string; dashed?: boolean; hatch?: boolean }
 
@@ -49,11 +50,11 @@ function baseColors(w: WorldState, mode: MapMode, focus: string, perspective: "t
   const alive = Object.values(w.countries).filter((c) => c.alive);
   switch (mode) {
     case "political":
-      for (const c of alive) colors[c.id] = c.id === w.playerId ? "#1f4f73" : POLITICAL[(c.mapColor - 1) % POLITICAL.length];
-      return { colors, legend: [{ color: "#1f4f73", label: "Your nation" }, { color: POLITICAL[0], label: "Sovereign states" }, { color: MAP.unowned, label: "Unclaimed" }] };
+      for (const c of alive) colors[c.id] = c.id === w.playerId ? MAP.player : POLITICAL[(c.mapColor - 1) % POLITICAL.length];
+      return { colors, legend: [{ color: MAP.player, label: "Your nation" }, { color: POLITICAL[0], label: "Sovereign states" }, { color: MAP.unowned, label: "Unclaimed" }] };
     case "diplomatic": {
       for (const c of alive) {
-        if (c.id === focus) { colors[c.id] = "#c9d6e2"; continue; }
+        if (c.id === focus) { colors[c.id] = "#f4f6f8"; continue; }
         const v = perspective === "them" ? getRelation(w, c.id, focus) : getRelation(w, focus, c.id);
         colors[c.id] = RELATION_COLORS[relationLevel(v).id];
       }
@@ -66,9 +67,9 @@ function baseColors(w: WorldState, mode: MapMode, focus: string, perspective: "t
       const shown = defense.slice(0, BLOC_COLORS.length);
       for (const c of alive) {
         const t = shown.find((x) => x.members.includes(c.id));
-        colors[c.id] = t ? BLOC_COLORS[shown.indexOf(t)] : treatiesOf(w, c.id).some((x) => x.hub && x.obligations.includes("mutual_defense")) ? "#2a4f6e" : "#2a313a";
+        colors[c.id] = t ? BLOC_COLORS[shown.indexOf(t)] : treatiesOf(w, c.id).some((x) => x.hub && x.obligations.includes("mutual_defense")) ? "#7f9cbb" : MAP.neutral;
       }
-      return { colors, legend: [...shown.map((t, i) => ({ color: BLOC_COLORS[i], label: t.short })), { color: "#2a313a", label: "No defense alliance" }] };
+      return { colors, legend: [...shown.map((t, i) => ({ color: BLOC_COLORS[i], label: t.short })), { color: MAP.neutral, label: "No defense alliance" }] };
     }
     case "economy": {
       const steps = [1000, 4000, 10000, 25000, 50000];
@@ -86,8 +87,8 @@ function baseColors(w: WorldState, mode: MapMode, focus: string, perspective: "t
     case "conflicts": {
       const sanctioned: Record<string, number> = {};
       for (const s of w.sanctions) { const t = s.split(">")[1]; sanctioned[t] = (sanctioned[t] ?? 0) + 1; }
-      for (const c of alive) colors[c.id] = isAtWar(w, c.id) ? "#a6363b" : (sanctioned[c.id] ?? 0) >= 5 ? "#9c6a3c" : c.stats.stability < 25 ? "#6e4a3c" : "#2a313a";
-      return { colors, legend: [{ color: "#a6363b", label: "At war" }, { color: "#9c6a3c", label: "Under broad sanctions" }, { color: "#6e4a3c", label: "Internal crisis" }, { color: "#2a313a", label: "At peace" }] };
+      for (const c of alive) colors[c.id] = isAtWar(w, c.id) ? "#e0524f" : (sanctioned[c.id] ?? 0) >= 5 ? "#e8a73b" : c.stats.stability < 25 ? "#b0704f" : MAP.neutral;
+      return { colors, legend: [{ color: "#e0524f", label: "At war" }, { color: "#e8a73b", label: "Under broad sanctions" }, { color: "#b0704f", label: "Internal crisis" }, { color: MAP.neutral, label: "At peace" }] };
     }
   }
 }

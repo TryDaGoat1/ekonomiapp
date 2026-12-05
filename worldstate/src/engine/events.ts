@@ -11,6 +11,7 @@ import { adjustBaseline, adjustMutual, getRelation, isAtWar } from "./relations"
 import { BORDERS, LANDLOCKED } from "./scenario";
 import { clampStat, militaryStrength } from "./stats";
 import { inTruce } from "./war";
+import { majorWorldEvents } from "./worldEvents";
 import type { CountryState, NewsItem, ScheduledEvent, WorldState } from "./types";
 
 export function processScheduled(w: WorldState): string[] {
@@ -60,7 +61,7 @@ export function dailyWorldEvents(w: WorldState): NewsItem[] {
   if (chance(w, 0.02)) warDevelopments(w);
   if (chance(w, 0.0012)) accession(w);
   if (chance(w, 0.003)) revolution(w);
-  if (chance(w, 0.0005)) globalShock(w);
+  majorWorldEvents(w);
   const idx = before ? w.news.findIndex((n) => n.id === before) : w.news.length;
   return w.news.slice(0, idx < 0 ? 0 : idx);
 }
@@ -306,20 +307,3 @@ function revolution(w: WorldState) {
 }
 
 /** Sällsynta globala chocker som påverkar alla länder. */
-function globalShock(w: WorldState) {
-  const kind = pick(w, ["oil", "finance", "pandemic"] as const);
-  const all = living(w);
-  for (const c of all) {
-    const exporter = ["SAU", "RUS", "ARE", "KWT", "QAT", "IRQ", "NOR", "NGA", "AGO", "DZA", "KAZ", "IRN", "VEN", "OMN", "LBY"].includes(c.id);
-    if (kind === "oil") { c.stats.inflation += exporter ? 0.3 : 1.2; c.stats.gdpGrowth += exporter ? 0.8 : -0.6; }
-    if (kind === "finance") { c.stats.gdpGrowth -= 1 + c.stats.tradeOpenness / 150; c.stats.unemployment += 0.8; c.stats.approval -= 3; }
-    if (kind === "pandemic") { c.stats.gdpGrowth -= 1.5; c.stats.stability -= 3; c.stats.budgetBalance -= 1; }
-    for (const k of ["inflation", "gdpGrowth", "unemployment", "approval", "stability", "budgetBalance"]) c.stats[k] = clampStat(k, c.stats[k]);
-  }
-  const t = {
-    oil: ["Oil prices surge 60% as supply shock hits world markets", "A sudden supply disruption sent crude prices to multi-year highs. Importers face inflation; exporters enjoy a windfall."],
-    finance: ["Global financial crisis: markets crash worldwide", "A wave of bank failures spread from major financial centers. Stock markets lost a quarter of their value in a week."],
-    pandemic: ["WHO declares new pandemic", "A fast-spreading respiratory virus has been detected on several continents. Governments are imposing travel restrictions."],
-  }[kind];
-  addNews(w, { headline: t[0], body: t[1], countries: [w.playerId], category: kind === "pandemic" ? "society" : "economy", importance: 3, breaking: true, consequences: ["Affects every country", "Growth falls"] });
-}

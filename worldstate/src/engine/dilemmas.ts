@@ -29,9 +29,9 @@ export function processDilemmas(w: WorldState) {
   if (w.dilemmas.length > 60) w.dilemmas = w.dilemmas.filter((d) => d.status === "open" || d.date > addDays(w.date, -365));
   peaceOffers(w);
   if (w.dilemmas.some((d) => d.status === "open")) return;
-  if (!chance(w, 1 / 55)) return; // ungefär en gång i månaden
-  const gens = [refugees, strike, investment, espionage, armsRequest, scandal, energy, cyber].filter(Boolean);
-  for (let i = 0; i < 4; i++) if (pick(w, gens)(w)) return;
+  if (!chance(w, 1 / 30)) return; // ungefär en gång i månaden (öppna val blockerar nya)
+  const gens = [refugees, strike, investment, espionage, armsRequest, scandal, energy, cyber, mediation, baseRequest, takeover, disasterAid, detained, asylum, summitHost, tradeOffer];
+  for (let i = 0; i < 6; i++) if (pick(w, gens)(w)) return;
 }
 
 export function resolveDilemma(w: WorldState, id: string, option: number, auto = false): { ok: boolean; message: string } {
@@ -176,4 +176,114 @@ function peaceOffers(w: WorldState) {
       ], 1, 20);
     addNews(w, { headline: `${nm(w, enemy)} signals readiness for ceasefire talks`, body: `Diplomats say ${nm(w, enemy)} has offered to end hostilities with ${nm(w, p)}.`, countries: [enemy, p], category: "conflict", importance: 2 });
   }
+}
+
+// ---------- Förfrågningar från andra länder (v0.7) ----------
+
+const alive = (w: WorldState, id: string) => !!w.countries[id]?.alive && id !== w.playerId;
+const friends = (w: WorldState, min: number) => w.relationIds.filter((id) => alive(w, id) && getRelation(w, id, w.playerId) >= min && !isAtWar(w, id, w.playerId));
+
+function mediation(w: WorldState): boolean {
+  const p = w.playerId;
+  const war = w.wars.find((x) => sideOf(x, p) < 0 && getRelation(w, x.attackers[0], p) >= 40 && getRelation(w, x.defenders[0], p) >= 40);
+  if (!war) return false;
+  const a = war.attackers[0], b = war.defenders[0];
+  openDilemma(w, `mediate_${war.id}`, `Both sides ask us to mediate`,
+    `${nm(w, a)} and ${nm(w, b)} have each signalled that they would accept us as a neutral mediator in the ${war.name}. Hosting talks raises our profile but ties us to the outcome.`, [
+      { label: "Host peace talks", hint: "Prestige and goodwill; costs if the talks fail", actions: [rel(a, p, 3), rel(b, p, 3), { type: "credibility", country: p, delta: 4 }, stat(p, "budgetBalance", -0.03)] },
+      { label: "Decline politely", hint: "No risk, no gain", actions: [] },
+    ], 1, 20);
+  return true;
+}
+
+function baseRequest(w: WorldState): boolean {
+  const p = w.playerId;
+  const ally = friends(w, 68).find((id) => w.countries[id].stats.gdp > 1500 && w.treaties.some((t) => t.active && t.members.includes(id) && t.members.includes(p)));
+  if (!ally) return false;
+  const rival = w.relationIds.find((id) => alive(w, id) && getRelation(w, id, ally) < 25 && (BORDERS[p] ?? []).includes(id));
+  openDilemma(w, "base", `${nm(w, ally)} wants a military base on our soil`,
+    `${nm(w, ally)} proposes stationing aircraft and a few thousand troops with us, paying rent and sharing intelligence.${rival ? ` ${nm(w, rival)} has warned that it would see this as a threat.` : ""}`, [
+      { label: "Accept the base", hint: "Safer and closer ties; some protests at home", actions: [rel(ally, p, 8), stat(p, "readiness", 4), stat(p, "approval", -2), stat(p, "budgetBalance", 0.05), ...(rival ? [rel(rival, p, -8)] : [])] },
+      { label: "Only joint exercises", hint: "A middle way", actions: [rel(ally, p, 2), stat(p, "readiness", 1)] },
+      { label: "Refuse", hint: "Keeps our independence; they are disappointed", actions: [rel(ally, p, -5), ...(rival ? [rel(rival, p, 3)] : [])] },
+    ], 1);
+  return true;
+}
+
+function takeover(w: WorldState): boolean {
+  const p = w.playerId;
+  const buyer = pick(w, w.relationIds.filter((id) => alive(w, id) && w.countries[id].stats.gdp > 2000 && w.countries[id].stats.democracy < 50));
+  if (!buyer) return false;
+  const asset = pick(w, ["our largest container port", "a national telecom operator", "the main electricity grid company", "a leading chip designer"]);
+  openDilemma(w, "takeover", `${nm(w, buyer)} bids for ${asset}`,
+    `A state-backed company from ${nm(w, buyer)} has offered a generous price for ${asset}. Security services warn of foreign control over critical infrastructure.`, [
+      { label: "Approve the sale", hint: "Investment and growth; security risk", actions: [rel(buyer, p, 6), stat(p, "gdpGrowth", 0.2), stat(p, "energySecurity", -3), { type: "credibility", country: p, delta: -1 }] },
+      { label: "Approve with conditions", hint: "Smaller deal, smaller risk", actions: [rel(buyer, p, 2), stat(p, "gdpGrowth", 0.08)] },
+      { label: "Block the deal", hint: "Secure, but they are offended", actions: [rel(buyer, p, -6)] },
+    ], 2);
+  return true;
+}
+
+function disasterAid(w: WorldState): boolean {
+  const p = w.playerId;
+  const hit = w.news.find((n) => n.category === "disaster" && n.date > addDays(w.date, -10) && n.countries.length && alive(w, n.countries[0]) && !n.countries.includes(p));
+  if (!hit) return false;
+  const c = hit.countries[0];
+  openDilemma(w, `aid_${c}`, `${nm(w, c)} appeals for disaster relief`,
+    `After the disaster ("${hit.headline}"), the government of ${nm(w, c)} has asked friendly nations for rescue teams, tents and money.`, [
+      { label: "Send rescue teams and money", hint: "Strong goodwill; small cost", actions: [rel(c, p, 8), stat(p, "budgetBalance", -0.05), { type: "credibility", country: p, delta: 2 }] },
+      { label: "Send a token donation", hint: "Some goodwill", actions: [rel(c, p, 2)] },
+      { label: "Do nothing", hint: "They notice", actions: [rel(c, p, -2)] },
+    ], 1, 15);
+  return true;
+}
+
+function detained(w: WorldState): boolean {
+  const p = w.playerId;
+  const c = pick(w, w.relationIds.filter((id) => alive(w, id) && getRelation(w, id, p) < 40 && w.countries[id].stats.democracy < 40));
+  if (!c) return false;
+  openDilemma(w, "detained", `Our citizen detained in ${nm(w, c)}`,
+    `A journalist from our country has been arrested in ${nm(w, c)} on espionage charges. The family and media demand action; ${nm(w, c)} hints at an exchange.`, [
+      { label: "Negotiate quietly", hint: "Likely release; looks weak to some", actions: [rel(c, p, 1), stat(p, "approval", 1)] },
+      { label: "Protest publicly and sanction officials", hint: "Popular at home; relations worsen", actions: [rel(c, p, -8, true), stat(p, "approval", 3)] },
+      { label: "Offer a prisoner exchange", hint: "Quick release; encourages more arrests", actions: [rel(c, p, 4), stat(p, "approval", 2), { type: "credibility", country: p, delta: -2 }] },
+    ], 0);
+  return true;
+}
+
+function asylum(w: WorldState): boolean {
+  const p = w.playerId;
+  const c = pick(w, w.relationIds.filter((id) => alive(w, id) && w.countries[id].stats.democracy < 35 && w.countries[id].stats.gdp > 300));
+  if (!c) return false;
+  openDilemma(w, "asylum", `Opposition leader from ${nm(w, c)} seeks asylum`,
+    `A prominent opposition figure from ${nm(w, c)} has fled and asked for asylum in our embassy. ${nm(w, c)} demands that we hand them over.`, [
+      { label: "Grant asylum", hint: "Principled; they retaliate", actions: [rel(c, p, -10), { type: "credibility", country: p, delta: 3 }, stat(p, "approval", 2)] },
+      { label: "Help them travel on to a third country", hint: "A quiet compromise", actions: [rel(c, p, -3)] },
+      { label: "Hand them over", hint: "Good with them; damages our reputation", actions: [rel(c, p, 6), { type: "credibility", country: p, delta: -5 }, stat(p, "approval", -4)] },
+    ], 1);
+  return true;
+}
+
+function summitHost(w: WorldState): boolean {
+  const p = w.playerId;
+  if (w.countries[p].stats.stability < 40) return false;
+  openDilemma(w, "summit", "Invitation to host an international summit",
+    "Several governments propose that we host next year's summit on trade and security. It is a chance to shape the agenda, but security and logistics are expensive.", [
+      { label: "Host the summit", hint: "Prestige and better relations; costs money", actions: [...friends(w, 50).slice(0, 6).map((id) => rel(id, p, 3)), { type: "credibility", country: p, delta: 3 }, stat(p, "budgetBalance", -0.1), stat(p, "approval", 2)] },
+      { label: "Decline", hint: "Saves money", actions: [] },
+    ], 1, 20);
+  return true;
+}
+
+function tradeOffer(w: WorldState): boolean {
+  const p = w.playerId;
+  const c = pick(w, friends(w, 50).filter((id) => w.countries[id].stats.gdp > 400 && !w.treaties.some((t) => t.active && (t.type === "economic" || t.type === "integration") && t.members.includes(id) && t.members.includes(p))));
+  if (!c) return false;
+  openDilemma(w, `trade_${c}`, `${nm(w, c)} proposes a trade partnership`,
+    `${nm(w, c)} offers to cut tariffs on our exports in exchange for access for its farmers and car makers. Our producers are divided.`, [
+      { label: "Accept", hint: "Growth and closer ties; some sectors lose", actions: [rel(c, p, 5, true), stat(p, "gdpGrowth", 0.25), stat(p, "tradeOpenness", 2), stat(p, "approval", -1)] },
+      { label: "Ask for better terms", hint: "Smaller gain, keeps talks alive", actions: [rel(c, p, 1), stat(p, "gdpGrowth", 0.08)] },
+      { label: "Reject", hint: "Protects domestic industry", actions: [rel(c, p, -3), stat(p, "approval", 1)] },
+    ], 1);
+  return true;
 }

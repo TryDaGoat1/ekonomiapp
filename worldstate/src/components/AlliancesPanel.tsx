@@ -1,7 +1,7 @@
 "use client";
 /** Alliansfliken i rådgivarpanelen: spelarens allianser, omröstningar, förslag och nya allianser. */
 import { useMemo, useState } from "react";
-import { playerAlliances, RULE_LABEL, tally, VOTE_INFO, VOTE_KINDS } from "@/engine/alliances";
+import { playerAlliances, RULE_LABEL, standing, tally, VOTE_INFO, VOTE_KINDS } from "@/engine/alliances";
 import { formatDate } from "@/engine/date";
 import { getRelation } from "@/engine/relations";
 import type { AllianceVote, Treaty, VoteKind, WorldState } from "@/engine/types";
@@ -102,6 +102,7 @@ function AllianceDetail({ w, t }: { w: WorldState; t: Treaty }) {
           {t.members.length > 10 && <button className="px-1 text-[11px] text-accent hover:underline" onClick={() => setAllMembers(!allMembers)}>{allMembers ? "Show fewer" : `+${t.members.length - 10} more`}</button>}
         </div>
       </div>
+      <Standing w={w} t={t} />
       <div className="p-2.5">
         <div className="mb-2 flex items-center justify-between">
           <h4 className="label">Votes</h4>
@@ -156,6 +157,7 @@ function VoteCard({ w, v, onVote }: { w: WorldState; v: AllianceVote; onVote?: (
           ))}
         </ul>
       )}
+      {v.status === "open" && v.target === w.playerId && <p className="mt-2 text-xs text-warn">This vote is about us – we are not allowed to vote.</p>}
       {onVote && v.status === "open" && v.target !== w.playerId && (
         <div className="mt-2 flex items-center gap-1.5">
           <span className="text-xs text-ink-3">{mine ? `Our vote: ${mine}` : "Our vote:"}</span>
@@ -245,6 +247,20 @@ function CreateForm({ w, onDone }: { w: WorldState; onDone: () => void }) {
         onClick={() => { void send(`/alliance-create ${JSON.stringify({ name: name.trim(), short: abbr, type, members })}`); onDone(); }}>
         Send invitations{abbr ? ` to found the ${abbr}` : ""}
       </Button>
+    </div>
+  );
+}
+
+/** Hur medlemmarna ser på oss. Vid dålig ställning kan de rösta om att utesluta oss. */
+function Standing({ w, t }: { w: WorldState; t: Treaty }) {
+  if (t.leader === w.playerId) return null;
+  const st = standing(w, t, w.playerId);
+  const label = st.level === "good" ? "Good" : st.level === "strained" ? "Strained" : "At risk of expulsion";
+  return (
+    <div className="border-b border-line px-2.5 py-2 text-xs" data-testid="alliance-standing">
+      <span className="text-ink-3">Our standing: </span>
+      <span className={st.level === "good" ? "text-ink-2" : st.level === "strained" ? "text-warn" : "!text-danger"}>{label}</span>
+      {st.level !== "good" && st.reasons.length > 0 && <span className="block text-ink-3">{st.reasons.slice(0, 3).join(" · ")}</span>}
     </div>
   );
 }

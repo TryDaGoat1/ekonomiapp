@@ -28,6 +28,8 @@ export const en = {
   "panel.news": "World news",
   "panel.menu": "Menu",
   "breaking.label": "World news · Breaking",
+  "headline.label": "World news",
+  "headline.dismiss": "Dismiss",
   "breaking.show": "Show on map",
   "breaking.continue": "Continue",
   "news.simulated": "Simulated event – not real news.",

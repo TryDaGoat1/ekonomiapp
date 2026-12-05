@@ -5,7 +5,7 @@ import { useGame, type Speed } from "@/store/game";
 import { fmtUsdBn } from "@/ui/format";
 import { Flag, Icon, IconButton, cx } from "@/ui/primitives";
 
-const SPEEDS: Speed[] = [1, 2, 5, 10];
+const SPEEDS: Speed[] = [0.5, 1, 2, 5, 10];
 
 export default function TopBar() {
   const { world: w, paused, speed, setPaused, setSpeed, setMenuOpen, flyTo } = useGame();
@@ -34,7 +34,7 @@ export default function TopBar() {
         <div className="flex overflow-hidden rounded-sm border border-line-strong" role="group" aria-label="Game speed">
           {SPEEDS.map((v, i) => (
             <button key={v} onClick={() => setSpeed(v)} aria-pressed={speed === v} title={`Speed ${v}x (${i + 1})`}
-              className={cx("tabular px-1.5 py-1.5 text-[11px] transition-colors duration-150 sm:px-2", i > 0 && "border-l border-line-strong", speed === v ? "bg-raised text-ink" : "text-ink-3 hover:text-ink-2", i > 1 && "hidden sm:block")}>
+              className={cx("tabular px-1.5 py-1.5 text-[11px] transition-colors duration-150 sm:px-2", i > 0 && "border-l border-line-strong", speed === v ? "bg-raised text-ink" : "text-ink-3 hover:text-ink-2", i > 2 && "hidden sm:block")}>
               {v}x
             </button>
           ))}

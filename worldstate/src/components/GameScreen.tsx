@@ -7,6 +7,7 @@ import { useGame } from "@/store/game";
 import { Icon, IconButton, cx } from "@/ui/primitives";
 import AdvisorPanel from "./AdvisorPanel";
 import BreakingNews from "./BreakingNews";
+import WorldHeadline from "./WorldHeadline";
 import DilemmaModal from "./DilemmaModal";
 import ArmyModal from "./ArmyModal";
 import CountryPanel from "./CountryPanel";
@@ -16,7 +17,8 @@ import NewsDetail from "./NewsDetail";
 import NewsPanel from "./NewsPanel";
 import TopBar from "./TopBar";
 
-const INTERVAL = { 1: 1000, 2: 500, 5: 200, 10: 100 } as const;
+// Millisekunder per speldag. 1x och 2x är medvetet lugna; 0,5x för den som vill ha extra tid.
+const INTERVAL: Record<number, number> = { 0.5: 3000, 1: 1600, 2: 800, 5: 250, 10: 100 };
 
 function useGameLoop() {
   const paused = useGame((s) => s.paused), speed = useGame((s) => s.speed), tick = useGame((s) => s.tick);
@@ -38,7 +40,7 @@ function useGameLoop() {
       if ((e.target as HTMLElement)?.closest("input, textarea")) return;
       const g = useGame.getState();
       if (e.code === "Space") { e.preventDefault(); g.setPaused(!g.paused); }
-      const sp = ({ Digit1: 1, Digit2: 2, Digit3: 5, Digit4: 10 } as const)[e.code as "Digit1"];
+      const sp = ({ Digit1: 0.5, Digit2: 1, Digit3: 2, Digit4: 5, Digit5: 10 } as const)[e.code as "Digit1"];
       if (sp) g.setSpeed(sp);
       if (e.code === "Escape") g.setMenuOpen(!g.menuOpen);
     };
@@ -105,6 +107,7 @@ export default function GameScreen() {
         </div>
       )}
       {g.newsDetail && <NewsDetail />}
+      <WorldHeadline />
       <BreakingNews />
       <DilemmaModal />
       <ArmyModal />

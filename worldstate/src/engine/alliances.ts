@@ -33,7 +33,8 @@ export const VOTE_KINDS: { id: VoteKind; label: string; verb: string; target: "o
 export const VOTE_INFO = Object.fromEntries(VOTE_KINDS.map((k) => [k.id, k])) as Record<VoteKind, (typeof VOTE_KINDS)[number]>;
 
 export function ruleFor(kind: VoteKind): AllianceVote["rule"] {
-  return kind === "war" || kind === "expel" || kind === "invite" ? "consensus" : kind === "sanction" ? "two_thirds" : "majority";
+  // Uteslutning kräver två tredjedelar: annars kunde en enda vän alltid rädda den som missköter sig.
+  return kind === "war" || kind === "invite" ? "consensus" : kind === "sanction" || kind === "expel" ? "two_thirds" : "majority";
 }
 export const RULE_LABEL = { consensus: "Consensus (no votes against)", two_thirds: "Two-thirds majority", majority: "Simple majority" } as const;
 
@@ -68,7 +69,7 @@ export function startVote(w: WorldState, a: { treatyId: string; proposer: Countr
   }
   w.votes.push(v);
   if (w.votes.length > 120) w.votes = w.votes.filter((x) => x.status === "open" || x.closes > addDays(w.date, -365));
-  addNews(w, { headline: `${t.short} members to vote: ${info.verb} ${nm(w, a.target)}?`, body: `${nm(w, a.proposer)} has asked the ${t.name} to ${info.verb} ${nm(w, a.target)}. The vote closes in ${VOTE_DAYS} days (${RULE_LABEL[v.rule].toLowerCase()}).${t.members.includes(w.playerId) && a.proposer !== w.playerId ? " Our vote is needed – see the Alliances tab." : ""}`, countries: [a.proposer, a.target, ...(t.members.includes(w.playerId) && a.proposer !== w.playerId ? [w.playerId] : [])], category: "treaty", importance: a.kind === "war" ? 3 : 2 });
+  addNews(w, { headline: `${t.short} members to vote: ${info.verb} ${nm(w, a.target)}?`, body: `${nm(w, a.proposer)} has asked the ${t.name} to ${info.verb} ${nm(w, a.target)}. The vote closes in ${VOTE_DAYS} days (${RULE_LABEL[v.rule].toLowerCase()}).${t.members.includes(w.playerId) && a.proposer !== w.playerId ? (a.target === w.playerId ? " We are not allowed to vote on our own expulsion." : " We may vote in the Alliances tab.") : ""}`, countries: [a.proposer, a.target, ...(t.members.includes(w.playerId) && a.proposer !== w.playerId ? [w.playerId] : [])], category: "treaty", importance: a.kind === "war" ? 3 : 2 });
   return { ok: true, effect: `Vote opened in ${t.short}: ${info.label} – ${nm(w, a.target)} (closes ${v.closes})` };
 }
 
@@ -77,6 +78,7 @@ export function castVote(w: WorldState, voteId: string, member: CountryId, choic
   if (!v || v.status !== "open") return { ok: false, error: "That vote is closed" };
   const t = w.treaties.find((x) => x.id === v.treatyId);
   if (!t?.members.includes(member)) return { ok: false, error: "Not a member" };
+  if (member === v.target) return { ok: false, error: `${nm(w, member)} cannot vote on a motion about itself` };
   v.votes[member] = choice;
   v.reasons[member] = member === w.playerId ? "Our vote" : v.reasons[member] ?? "";
   return { ok: true, effect: `${nm(w, member)} votes ${choice} on "${v.title}"` };
@@ -107,8 +109,12 @@ export function position(w: WorldState, m: CountryId, v: AllianceVote): { choice
       reason = isAtWar(w, v.target) ? `${T.name} is at war` : rT >= 60 ? `Welcomes ${T.name}` : `Doubts about ${T.name}`;
       break;
     case "expel":
-      s += (40 - rT) / 2 - 12 + (T.credibility < 40 ? 10 : 0);
-      reason = rT > 55 ? `Defends ${T.name}` : `Frustrated with ${T.name}`;
+      {
+        const st = standing(w, w.treaties.find((x) => x.id === v.treatyId)!, v.target);
+        // Beteendet väger tyngst: även vänner röstar för uteslutning av den som anfaller en medlem.
+        s += (35 - rT) / 4 + (st.score - 35) / 2 + (T.credibility < 40 ? 5 : 0);
+        reason = s > 4 ? st.reasons[0] ?? `Frustrated with ${T.name}` : rT > 55 ? `Defends ${T.name}` : "Not convinced";
+      }
       break;
     case "exercise":
       s += 8 + (45 - rT) / 4;
@@ -314,6 +320,64 @@ export function monthlyAllianceActivity(w: WorldState) {
   }
 }
 
+// ---------- Uteslutning av spelaren ----------
+
+export const STANDING_WARN = 40;
+export const STANDING_EXPEL = 60;
+
+/**
+ * Hur missnöjda medlemmarna är med `id`: anfallskrig (värst mot en medlem), förslag som röstats ned,
+ * medlemmar med dåliga relationer, låg trovärdighet och sanktioner mot medlemmar. 0 = inga problem.
+ */
+export function standing(w: WorldState, t: Treaty, id: CountryId): { score: number; level: "good" | "strained" | "at_risk"; reasons: string[] } {
+  const others = t.members.filter((m) => m !== id && alive(w, m));
+  const reasons: string[] = [];
+  let score = 0;
+  for (const war of w.wars) {
+    if (war.attackers[0] !== id) continue;
+    const vsMember = war.defenders.some((d) => t.members.includes(d));
+    score += vsMember ? 60 : 25;
+    reasons.push(vsMember ? `Attacked a fellow member (${nm(w, war.defenders[0])})` : `Started a war against ${nm(w, war.defenders[0])}`);
+  }
+  const failed = (w.votes ?? []).filter((v) => v.treatyId === t.id && v.proposer === id && v.status === "failed" && v.closes > addDays(w.date, -365)).length;
+  if (failed >= 2) { score += (failed - 1) * 8; reasons.push(`${failed} of our motions were voted down this year`); }
+  const hostile = others.filter((m) => getRelation(w, m, id) < 35).length;
+  if (others.length && hostile) {
+    score += Math.round((hostile / others.length) * 45);
+    if (hostile / others.length >= 0.25) reasons.push(`${hostile} of ${others.length} members distrust us`);
+  }
+  const cred = w.countries[id]?.credibility ?? 50;
+  if (cred < 40) { score += Math.round((40 - cred) / 2); reasons.push("Our credibility is low"); }
+  const sanctioned = others.filter((m) => hasSanction(w, id, m)).length;
+  if (sanctioned) { score += sanctioned * 10; reasons.push(`We sanction ${sanctioned} member${sanctioned === 1 ? "" : "s"}`); }
+  return { score, level: score >= STANDING_EXPEL ? "at_risk" : score >= STANDING_WARN ? "strained" : "good", reasons };
+}
+
+/**
+ * Månadsvis: missköter spelaren sig i en allians varnar medlemmarna först; fortsätter det tar den
+ * minst vänliga medlemmen upp en omröstning om uteslutning (spelaren får inte rösta i den).
+ */
+export function monthlyExpulsionCheck(w: WorldState) {
+  const p = w.playerId;
+  for (const t of w.treaties) {
+    if (!t.active || t.hub || !t.members.includes(p) || t.members.length < 3 || t.leader === p) continue;
+    const st = standing(w, t, p);
+    if (st.score < STANDING_WARN) continue;
+    if ((w.votes ?? []).some((v) => v.treatyId === t.id && v.kind === "expel" && v.target === p && (v.status === "open" || v.closes > addDays(w.date, -180)))) continue;
+    const warnKey = `warn:${t.id}`;
+    const warned = w.aidAsked?.[warnKey];
+    if (!warned || warned < addDays(w.date, -240)) {
+      (w.aidAsked ??= {})[warnKey] = w.date;
+      addNews(w, { headline: `${t.short} members lose patience with ${nm(w, p)}`, body: `Diplomats from several ${t.short} states warned ${nm(w, p)} in private that its membership is being questioned: ${st.reasons.slice(0, 2).join("; ").toLowerCase() || "its conduct worries the alliance"}.`, countries: [p], category: "treaty", importance: 2, consequences: ["Improve relations with the members, or face an expulsion vote"] });
+      continue;
+    }
+    if (st.score < STANDING_EXPEL || warned > addDays(w.date, -30) || !chance(w, 0.5)) continue;
+    const others = t.members.filter((m) => m !== p && alive(w, m));
+    const proposer = others.reduce((a, b) => (getRelation(w, b, p) < getRelation(w, a, p) ? b : a));
+    startVote(w, { treatyId: t.id, proposer, kind: "expel", target: p });
+  }
+}
+
 // ---------- Nya allianser ----------
 
 const ADJ: Record<string, string[]> = {
@@ -373,7 +437,7 @@ export function monthlyAllianceFormation(w: WorldState) {
     applyAll(w, [{ type: "treaty_create", name, short, treatyType: "defense", capTier: 1, members, obligations: ["mutual_defense", "military_coordination"], leader: a.id }]);
     const t = w.treaties[w.treaties.length - 1];
     const big = members.some((m) => w.countries[m].stats.gdp > 400);
-    addNews(w, { headline: `New military alliance: ${members.map((m) => nm(w, m)).join(", ")} form the ${name} (${short})`, body: `Citing the threat posed by ${nm(w, rival)}, ${members.length} states signed a mutual defense treaty. ${nm(w, rival)} called the pact "a hostile provocation".`, countries: [...members, rival], category: "treaty", importance: big ? 3 : 2, breaking: big, consequences: ["New mutual defense bloc", `Tension with ${nm(w, rival)}`] });
+    addNews(w, { headline: `New military alliance: ${members.map((m) => nm(w, m)).join(", ")} form the ${name} (${short})`, body: `Citing the threat posed by ${nm(w, rival)}, ${members.length} states signed a mutual defense treaty. ${nm(w, rival)} called the pact "a hostile provocation".`, countries: [...members, rival], category: "treaty", importance: big ? 3 : 2, breaking: !members.includes(w.playerId), consequences: ["New mutual defense bloc", `Tension with ${nm(w, rival)}`] });
     for (const m of members) applyAll(w, [{ type: "relation", from: rival, to: m, delta: -4 }]);
     // Spelaren bjuds in om hen delar hotbilden och har goda relationer.
     const p = w.playerId;

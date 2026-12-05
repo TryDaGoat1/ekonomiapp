@@ -1,15 +1,18 @@
 /** Spelmotorns tidssteg. Allt tidsberoende sker här och bara när tiden går. */
 import { processArmies } from "./armies";
 import { monthlyCovertOps } from "./ops";
-import { addDays, dayOfMonth } from "./date";
+import { addDays, dayOfMonth, daysBetween } from "./date";
 import { monthlyEconomy, monthlyRelationDrift } from "./economy";
 import { dailyWorldEvents, processScheduled } from "./events";
 import { processNegotiations, type NegotiationOutcome } from "./negotiations";
 import { processWars } from "./war";
 import { monthlyMovements } from "./separatism";
 import { processDilemmas } from "./dilemmas";
-import { monthlyAllianceActivity, monthlyAllianceFormation, monthlyOffersToPlayer, monthlyUltimatums, processVotes } from "./alliances";
+import { monthlyAllianceActivity, monthlyAllianceFormation, monthlyExpulsionCheck, monthlyOffersToPlayer, monthlyUltimatums, processVotes } from "./alliances";
 import type { NewsItem, WorldState } from "./types";
+
+/** Minsta antal dagar mellan två världsnyhetsrutor. */
+export const HEADLINE_GAP = 35;
 
 export interface TickReport {
   news: NewsItem[];
@@ -19,6 +22,8 @@ export interface TickReport {
   dilemmas: import("./types").Dilemma[];
   /** Stora världshändelser (visas som extra nyhetsruta). */
   breaking: NewsItem[];
+  /** Stor världsnyhet som inte rör oss: visas som en ruta utan paus, högst en per HEADLINE_GAP dagar. */
+  headline: NewsItem | null;
   /** Sant om något bör pausa spelet enligt inställningarna. */
   shouldPause: boolean;
 }
@@ -35,6 +40,7 @@ export function advanceDay(w: WorldState): TickReport {
     monthlyMovements(w);
     monthlyAllianceFormation(w);
     monthlyAllianceActivity(w);
+    monthlyExpulsionCheck(w);
     monthlyUltimatums(w);
     monthlyOffersToPlayer(w);
     monthlyCovertOps(w);
@@ -54,5 +60,11 @@ export function advanceDay(w: WorldState): TickReport {
   const ours = (n: { countries: string[] }) => n.countries.includes(w.playerId);
   const alerts = threshold > 0 ? breaking.filter(ours) : [];
   const shouldPause = alerts.length > 0 || (threshold === 2 && news.some((n) => n.importance >= 3 && ours(n) && n.category !== "conflict"));
-  return { news, negotiations, scheduled, dilemmas, breaking: alerts, shouldPause };
+  let headline: NewsItem | null = null;
+  const world = breaking.filter((n) => !ours(n));
+  if (world.length && (!w.lastHeadline || daysBetween(w.lastHeadline, w.date) >= HEADLINE_GAP)) {
+    headline = world.find((n) => n.category === "conflict" || n.category === "treaty") ?? world[0];
+    w.lastHeadline = w.date;
+  }
+  return { news, negotiations, scheduled, dilemmas, breaking: alerts, headline, shouldPause };
 }

@@ -271,6 +271,8 @@ export interface WorldState {
   aidAsked?: Record<string, ISODate>;
   /** Senaste militära beslut per "land:typ[:mål]" (för stigande kostnader, se costs.ts). */
   usage?: Record<string, ISODate[]>;
+  /** Datum då en stor världsnyhet senast visades som ruta (för att glesa ut dem). */
+  lastHeadline?: ISODate;
   /** Underrättelser: "A>B" → datum då A:s kunskap om B:s arméer upphör. */
   intel?: Record<string, ISODate>;
   /** Självständighetsrörelser som uppstått under spelet (utöver de fördefinierade). */

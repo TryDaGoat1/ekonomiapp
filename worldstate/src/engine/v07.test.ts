@@ -68,3 +68,17 @@ describe("världshändelser", () => {
     process.stderr.write(`headlines ${shown.length}, dilemmas ${dilemmas}, major ${w.news.filter((n) => n.importance >= 3).length}\n`);
   });
 });
+
+describe("årskrönika", () => {
+  test("på nyårsdagen kommer en sammanfattning av året med vår plats i världen", () => {
+    const w = createWorld("SWE", 5);
+    while (w.date < "2027-01-01") advanceDay(w);
+    const r = w.news.find((n) => n.headline === "2026 in review")!;
+    expect(r).toBeTruthy();
+    expect(r.countries).toEqual(["SWE"]);
+    expect(r.consequences.join(" ")).toMatch(/GDP .* largest in the world/);
+    expect(r.consequences.join(" ")).toMatch(/Military strength: \d+(st|nd|rd|th)/);
+    expect(w.yearStart?.date).toBe("2027-01-01");
+    process.stderr.write(r.consequences.join("\n") + "\n");
+  });
+});

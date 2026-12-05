@@ -8,6 +8,7 @@ import { processNegotiations, type NegotiationOutcome } from "./negotiations";
 import { processWars } from "./war";
 import { monthlyMovements } from "./separatism";
 import { processDilemmas } from "./dilemmas";
+import { yearInReview } from "./review";
 import { monthlyAllianceActivity, monthlyAllianceFormation, monthlyExpulsionCheck, monthlyOffersToPlayer, monthlyUltimatums, processVotes } from "./alliances";
 import type { NewsItem, WorldState } from "./types";
 
@@ -49,6 +50,7 @@ export function advanceDay(w: WorldState): TickReport {
   processArmies(w);
   processWars(w);
   dailyWorldEvents(w);
+  yearInReview(w);
   processDilemmas(w);
   const dilemmas = w.dilemmas.filter((d) => d.status === "open" && !openBefore.has(d.id));
   const idx = firstNews ? w.news.findIndex((n) => n.id === firstNews) : w.news.length;

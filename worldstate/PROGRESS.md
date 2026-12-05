@@ -1,5 +1,10 @@
 # Status
 
+## Testat och fungerar (0.7.1)
+- 94 enhetstester gröna (nytt: vägfärgen byter till grön/svart när den smälter in, årskrönika på nyårsdagen).
+- Webbläsartest 1280 px och 390 px gröna. Manuellt: grön väg inom Sverige, röd väg och målring vid anfall från
+  Ukraina, mörkare karta.
+
 ## Testat och fungerar (0.7)
 - 89 enhetstester gröna (nytt: anfall på en medlem ger dålig ställning, varning före uteslutningsomröstning,
   spelaren kan inte rösta om sig själv, omröstningen går igenom med två tredjedelar, inga pandemier,

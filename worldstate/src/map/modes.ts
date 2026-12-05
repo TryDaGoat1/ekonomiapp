@@ -16,21 +16,21 @@ export const MAP_MODES: { id: MapMode; label: string; ready: boolean }[] = [
 
 /** Kartans färger (MapLibre kräver konkreta färgvärden; de speglar tokens i globals.css). */
 export const MAP = {
-  space: "#05080c", ocean: "#7fb8e0", land: "#c9ced3", unowned: "#c9ced3",
-  border: "#1d2732", coast: "#3d6f96", accent: "#1f5fc4", select: "#ffffff", label: "#141c24", halo: "#f4f6f8", player: "#2563c9", neutral: "#9aa3ac",
+  space: "#05080c", ocean: "#2b4a62", land: "#4a5057", unowned: "#4a5057",
+  border: "#141b22", coast: "#3d6a8c", accent: "#5aa9e6", select: "#ffffff", label: "#dfe6ee", halo: "#0d141b", player: "#2a62a8", neutral: "#5d6672",
 };
 
-// Ljusa, mättade landsfärger (inga blåa – blått är havet och spelarens land).
-const POLITICAL = ["#e07a5f", "#f2c14e", "#7fb069", "#b483c9", "#f0965a", "#5fb8a3", "#d9cf5b", "#d47a9b", "#9c92dc"];
+// Dämpade men tydliga landsfärger (inga blåa – blått är havet och spelarens land).
+const POLITICAL = ["#8a5a4e", "#8f7a3f", "#5f7a48", "#735a8a", "#966346", "#3f7a72", "#80803f", "#8a5873", "#5f659a"];
 
 export const RELATION_COLORS: Record<string, string> = {
-  enemies: "#c0392b", hostile: "#e0704f", tense: "#e8b84b", neutral: "#9aa3ac",
-  friendly: "#5cb88a", allied: "#2f9a9a", deep: "#4467d8", integrated: "#8a5fd8",
+  enemies: "#8b2e27", hostile: "#a25540", tense: "#a7873d", neutral: "#717981",
+  friendly: "#458769", allied: "#267274", deep: "#344fa0", integrated: "#6549a0",
 };
 
-const SEQ = ["#f5ebc0", "#f2d17f", "#ebab5c", "#e08147", "#c9573a", "#9e3633"];
-const STAB = ["#c0392b", "#e0704f", "#e8b84b", "#9ccf6a", "#4fb37a"];
-const BLOC_COLORS = ["#3a6fd5", "#e0524f", "#3fb68b", "#e8a73b", "#8a63d2", "#2fb0b0", "#d2639f", "#9bb03c"];
+const SEQ = ["#b0ab8f", "#ae9962", "#a97e49", "#a2613a", "#924431", "#732c2c"];
+const STAB = ["#8b2e27", "#a25540", "#a7873d", "#729753", "#3c845e"];
+const BLOC_COLORS = ["#2d549e", "#a24040", "#31866a", "#a77b32", "#654c9c", "#268284", "#984c78", "#718233"];
 
 export interface LegendItem { color: string; label: string; dashed?: boolean; hatch?: boolean }
 
@@ -54,7 +54,7 @@ function baseColors(w: WorldState, mode: MapMode, focus: string, perspective: "t
       return { colors, legend: [{ color: MAP.player, label: "Your nation" }, { color: POLITICAL[0], label: "Sovereign states" }, { color: MAP.unowned, label: "Unclaimed" }] };
     case "diplomatic": {
       for (const c of alive) {
-        if (c.id === focus) { colors[c.id] = "#f4f6f8"; continue; }
+        if (c.id === focus) { colors[c.id] = "#c9d6e2"; continue; }
         const v = perspective === "them" ? getRelation(w, c.id, focus) : getRelation(w, focus, c.id);
         colors[c.id] = RELATION_COLORS[relationLevel(v).id];
       }
@@ -67,7 +67,7 @@ function baseColors(w: WorldState, mode: MapMode, focus: string, perspective: "t
       const shown = defense.slice(0, BLOC_COLORS.length);
       for (const c of alive) {
         const t = shown.find((x) => x.members.includes(c.id));
-        colors[c.id] = t ? BLOC_COLORS[shown.indexOf(t)] : treatiesOf(w, c.id).some((x) => x.hub && x.obligations.includes("mutual_defense")) ? "#7f9cbb" : MAP.neutral;
+        colors[c.id] = t ? BLOC_COLORS[shown.indexOf(t)] : treatiesOf(w, c.id).some((x) => x.hub && x.obligations.includes("mutual_defense")) ? "#4f6a85" : MAP.neutral;
       }
       return { colors, legend: [...shown.map((t, i) => ({ color: BLOC_COLORS[i], label: t.short })), { color: MAP.neutral, label: "No defense alliance" }] };
     }
@@ -87,12 +87,32 @@ function baseColors(w: WorldState, mode: MapMode, focus: string, perspective: "t
     case "conflicts": {
       const sanctioned: Record<string, number> = {};
       for (const s of w.sanctions) { const t = s.split(">")[1]; sanctioned[t] = (sanctioned[t] ?? 0) + 1; }
-      for (const c of alive) colors[c.id] = isAtWar(w, c.id) ? "#e0524f" : (sanctioned[c.id] ?? 0) >= 5 ? "#e8a73b" : c.stats.stability < 25 ? "#b0704f" : MAP.neutral;
-      return { colors, legend: [{ color: "#e0524f", label: "At war" }, { color: "#e8a73b", label: "Under broad sanctions" }, { color: "#b0704f", label: "Internal crisis" }, { color: MAP.neutral, label: "At peace" }] };
+      for (const c of alive) colors[c.id] = isAtWar(w, c.id) ? "#b8443f" : (sanctioned[c.id] ?? 0) >= 5 ? "#b07f33" : c.stats.stability < 25 ? "#85563f" : MAP.neutral;
+      return { colors, legend: [{ color: "#b8443f", label: "At war" }, { color: "#b07f33", label: "Under broad sanctions" }, { color: "#85563f", label: "Internal crisis" }, { color: MAP.neutral, label: "At peace" }] };
     }
   }
 }
 
 function levelLabel(id: string) {
   return { enemies: "Arch enemies (0–14)", hostile: "Hostile (15–29)", tense: "Tense (30–39)", neutral: "Neutral (40–54)", friendly: "Friendly (55–69)", allied: "Allied (70–89)", deep: "Deep integration (90–99)", integrated: "Integrated (100)" }[id] ?? id;
+}
+
+// ---------- Färg på arméernas vägar ----------
+
+/** Förflyttning är blå (annars grön), anfall rött (annars svart) – alternativet används om grundfärgen smälter in. */
+export const PATH_COLORS = { move: "#5aa9e6", moveAlt: "#3fd17a", attack: "#ff5a52", attackAlt: "#0a0d10", casing: "#0a0d10", casingLight: "#f4f6f8" } as const;
+const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+/** Ungefärligt perceptuellt avstånd mellan två hex-färger (viktad RGB, 0–~765). */
+export function colorDistance(a: string, b: string): number {
+  const [r1, g1, b1] = rgb(a), [r2, g2, b2] = rgb(b);
+  const r = (r1 + r2) / 2;
+  return Math.sqrt((2 + r / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - r) / 256) * (b1 - b2) ** 2);
+}
+export const PATH_MIN_CONTRAST = 210;
+/** Välj vägfärg som syns mot länderna vägen går genom. */
+export function pathColor(kind: "move" | "attack", under: string[]): string {
+  const base = kind === "move" ? PATH_COLORS.move : PATH_COLORS.attack;
+  const alt = kind === "move" ? PATH_COLORS.moveAlt : PATH_COLORS.attackAlt;
+  const worst = (c: string) => Math.min(Infinity, ...under.map((u) => colorDistance(c, u)));
+  return worst(base) >= PATH_MIN_CONTRAST || worst(base) >= worst(alt) ? base : alt;
 }

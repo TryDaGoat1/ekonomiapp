@@ -1,5 +1,13 @@
 # Ändringslogg
 
+## 0.7.1 – 2026-12-05
+- **Mörkare karta igen**: mellan 0.6 och 0.7, närmare det mörka – dämpade landsfärger, mörkblått hav, ljusa etiketter.
+- **Arméernas vägar syns alltid**: förflyttning är blå men blir grön om den går över ett blått land (t.ex. vårt eget);
+  anfall är rött men blir svart över röda länder. Vägen har en kontrastkant och målet markeras med en ring.
+- **Årskrönika**: på nyårsdagen sammanfattar rådgivaren året – nya krig, fredsslut, allianser, de största
+  händelserna och hur vårt land utvecklats (BNP, stöd, stabilitet, trovärdighet, plats bland världens ekonomier och
+  militärmakter).
+
 ## 0.7.0 – 2026-12-05
 - **Uteslutning ur allianser**: medlemmarna följer hur vi sköter oss (anfallskrig – värst mot en medlem –,
   nedröstade förslag, misstroende medlemmar, låg trovärdighet, sanktioner mot medlemmar). Ställningen visas i

@@ -11,7 +11,7 @@ import { PROVINCE, controllerOf, labelPoint } from "@/engine/provinces";
 import { getRelation, isAtWar, relationLevel } from "@/engine/relations";
 import type { WorldState } from "@/engine/types";
 import { loadGeo, loadGlyphs, type GeoData } from "./geo";
-import { computeColors, MAP, type MapMode } from "./modes";
+import { computeColors, MAP, PATH_COLORS, pathColor, type MapMode } from "./modes";
 import { provincePoint, visibleArmies } from "@/engine/armies";
 import { asset } from "./geo";
 
@@ -81,6 +81,7 @@ export default function MapView(p: MapViewProps) {
   const borderCache = useRef<Cache>(new Map());
   const lastLabels = useRef("");
   const lastHover = useRef<string | null>(null);
+  const countryColors = useRef<Record<string, string>>({});
   const lastSig = useRef("");
   const lastOwnSig = useRef("");
   const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
@@ -147,7 +148,11 @@ export default function MapView(p: MapViewProps) {
             { id: "highlight", type: "line", source: "borders", paint: { "line-color": "#d9a441", "line-width": 1.5, "line-dasharray": [2, 1.5], "line-opacity": st("hl", 1, 0) as never } },
             { id: "player", type: "line", source: "borders", paint: { "line-color": MAP.accent, "line-width": 1.2, "line-opacity": st("pl", 0.85, 0) as never } },
             { id: "selected", type: "line", source: "borders", paint: { "line-color": MAP.select, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 1.2, 6, 2.4], "line-opacity": st("sel", 1, 0) as never } },
-            { id: "army-paths", type: "line", source: "paths", layout: { "line-cap": "round" }, paint: { "line-color": ["get", "color"] as never, "line-width": 2, "line-dasharray": [1.5, 1.5], "line-opacity": 0.9 } },
+            { id: "army-paths-casing", type: "line", source: "paths", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "casing"] as never, "line-width": 5, "line-opacity": 0.55 } },
+            { id: "army-paths", type: "line", source: "paths", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"] as never, "line-width": 2.5, "line-dasharray": [1.5, 1.2], "line-opacity": 1 } },
+            // Målet för marschen: en ring i vägens färg.
+            { id: "army-path-ends", type: "circle", source: "paths", filter: ["==", ["geometry-type"], "Point"], paint: {
+              "circle-radius": 6, "circle-color": "rgba(0,0,0,0)", "circle-stroke-width": 2.5, "circle-stroke-color": ["get", "color"] as never } },
             { id: "labels", type: "symbol", source: "labels", layout: {
               "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"],
               // Storlek 0 döljer etiketten (och dess kollisionsyta) tills man zoomat in tillräckligt.
@@ -205,6 +210,7 @@ export default function MapView(p: MapViewProps) {
     if (!ready || !map || !geo) return;
     const w = p.world;
     const { colors, legend } = computeColors(w, p.mode, p.focus, p.perspective);
+    countryColors.current = colors;
     p.onLegend?.(legend);
     const hl = new Set(p.highlight ?? []);
     const hoverOwner = hover ? w.provinceOwner[hover.pid] : null;
@@ -292,12 +298,22 @@ export default function MapView(p: MapViewProps) {
       cur.el.innerHTML = c?.flag ? `<img src="${asset(`flags/${c.flag}.svg`)}" alt="" />` : `<span>${(c?.name ?? "?").slice(0, 2)}</span>`;
     }
     for (const [id, cur] of markers.current) if (!seen.has(id)) { cur.m.remove(); markers.current.delete(id); }
-    const paths = list.filter((a) => a.path?.length && (a.owner === w.playerId || p.armyId === a.id)).map((a) => ({
-      type: "Feature" as const, properties: { color: a.owner === w.playerId ? MAP.accent : "#e0524f" },
-      geometry: { type: "LineString" as const, coordinates: [a.location, ...a.path!.map((x) => x.replace("~", ""))].map((pid) => { const q = provincePoint(pid); return [q.x, q.y]; }) },
-    }));
+    // Vägens färg: blå förflyttning / röd anfall, men grön resp. svart om den annars smälter in i länderna under.
+    const paths = list.filter((a) => a.path?.length && (a.owner === w.playerId || p.armyId === a.id)).map((a) => {
+      const pids = [a.location, ...a.path!.map((x) => x.replace("~", ""))];
+      const dest = controllerOf(w, pids[pids.length - 1]);
+      const attack = !!dest && dest !== a.owner && isAtWar(w, a.owner, dest);
+      const under = [...new Set(pids.map((pid) => controllerOf(w, pid)).filter(Boolean))].map((c) => countryColors.current[c!] ?? MAP.unowned);
+      const color = pathColor(attack ? "attack" : "move", under);
+      const coords = pids.map((pid) => { const q = provincePoint(pid); return [q.x, q.y]; });
+      const props = { color, casing: color === PATH_COLORS.attackAlt ? PATH_COLORS.casingLight : PATH_COLORS.casing };
+      return [
+        { type: "Feature" as const, properties: props, geometry: { type: "LineString" as const, coordinates: coords } },
+        { type: "Feature" as const, properties: props, geometry: { type: "Point" as const, coordinates: coords[coords.length - 1] } },
+      ];
+    }).flat();
     (map.getSource("paths") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: paths });
-  }, [ready, p.rev, p.world, p.armyId, p.interactive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, p.rev, p.world, p.armyId, p.interactive, p.mode, p.focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const map = mapRef.current;

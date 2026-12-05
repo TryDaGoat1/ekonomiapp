@@ -273,6 +273,8 @@ export interface WorldState {
   usage?: Record<string, ISODate[]>;
   /** Datum då en stor världsnyhet senast visades som ruta (för att glesa ut dem). */
   lastHeadline?: ISODate;
+  /** Spelarens läge vid årets början (för årskrönikan). */
+  yearStart?: import("./review").YearSnapshot;
   /** Underrättelser: "A>B" → datum då A:s kunskap om B:s arméer upphör. */
   intel?: Record<string, ISODate>;
   /** Självständighetsrörelser som uppstått under spelet (utöver de fördefinierade). */

@@ -8,13 +8,14 @@ import { feasibilityFor, evaluateProposal } from "@/engine/interest";
 import { getRelation, isAtWar, relationLevel, treatiesOf, hasSanction } from "@/engine/relations";
 import { BORDERS } from "@/engine/scenario";
 import { militaryStrength } from "@/engine/stats";
-import type { CountryState, WorldState } from "@/engine/types";
+import type { CountryState, Treaty, VoteKind, WorldState } from "@/engine/types";
 import type { DecisionContext } from "../context";
 import type { AIProvider, AITools, DecisionResponse } from "../types";
 import { normalize } from "../normalize";
 import { SEPARATISTS } from "@/engine/provinces";
 import { parentOf } from "@/engine/separatism";
 import { sideOf, sidePower, warScore } from "@/engine/war";
+import { playerAlliances, position, ruleFor, RULE_LABEL, VOTE_INFO } from "@/engine/alliances";
 
 type R = DecisionResponse;
 interface Ctx { ctx: DecisionContext; w: Readonly<WorldState>; low: string; p: CountryState; t: CountryState[]; num: number | null }
@@ -34,7 +35,9 @@ function needTarget(c: Ctx, what: string): R | null {
     narrative: `Which country do you mean? Name it explicitly, for example "${what} with Norway".` });
 }
 
+const ALLY_REF = /\b(our|my|the) (alliance|pact|bloc|coalition|defen[cs]e (pact|alliance|union))\b|\balliance (page|tab|members|vote|votes|voting)\b|\bpropose (a )?vote\b|\bvote on\b/;
 const INTENTS: { re: RegExp; fn: (c: Ctx) => R }[] = [
+  { re: /\b(create|form|found|start|establish|launch|set up|make)\b.{0,30}\b(alliance|pact|bloc|coalition|organi[sz]ation|union)\b.{0,80}\b(called|named)\b|\b(new|own) (defen[cs]e |military |economic |political )?(alliance|bloc|coalition)\b/, fn: allianceCreate },
   { re: /^(what|how|who|why|should|status|brief|advise|advice|recommend|summar|tell me|show me)|\?\s*$/, fn: briefing },
   { re: /\b(offensive|defensive)\b/, fn: stance },
   { re: /\bmobilize\b/, fn: mobilize },
@@ -71,6 +74,8 @@ export const mockProvider: AIProvider = {
     };
     if (/\b(our neighbou?rs|neighbou?ring countries|all neighbou?rs)\b/.test(c.low) && !c.t.length)
       c.t = (BORDERS[c.p.id] ?? []).filter((id) => w.countries[id]?.alive).map((id) => w.countries[id]);
+    const ally = allianceRouting(c);
+    if (ally) return ally;
     for (const i of INTENTS) if (i.re.test(c.low)) return i.fn(c);
     return fallback(c);
   },
@@ -227,11 +232,85 @@ function negotiate(c: Ctx, kind: "alliance" | "trade" | "union" | "peace" | "joi
 }
 
 function alliance(c: Ctx): R {
+  if (allianceName(c.ctx.input).name) return allianceCreate(c);
   const miss = needTarget(c, "form an alliance"); if (miss) return miss;
-  const name = c.ctx.input.match(/(?:called|named)\s+(?:the\s+)?["“]?([A-Z][\w\s-]{2,40}?)["”]?(?:\.|,|$| with)/)?.[1]?.trim();
   if (has(c, /\b(economic|trade)\b/)) return trade(c);
   const names = [c.p.name, ...c.t.map((t) => t.name)];
-  return negotiate(c, "alliance", c.t.map((t) => t.id), name ?? `${list(names)} defense pact`, `Propose a mutual defense alliance with ${list(c.t.map((t) => t.name))}.`, name ? { name, short: name.split(/\s+/).map((x) => x[0]).join("").toUpperCase() } : {});
+  return negotiate(c, "alliance", c.t.map((t) => t.id), `${list(names)} defense pact`, `Propose a mutual defense alliance with ${list(c.t.map((t) => t.name))}.`, {});
+}
+
+/** Namn och förkortning ur fritext: "called the African Defence Alliance (ADA)", 'named "Nordic Shield"', "som heter …". */
+export function allianceName(input: string): { name?: string; short?: string } {
+  const q = input.match(/["“']([^"”']{3,60})["”']/)?.[1];
+  const called = input.match(/(?:called|named|som heter|kallad|med namnet)\s+(?:the\s+)?([A-Za-zÀ-ÿ][\wÀ-ÿ\s&-]{2,60}?)(?=\s*\(|\s+(?:with|and|including|med|och|abbreviat\w*|short)\b|[.,;!]|$)/i)?.[1];
+  const name = (q ?? called)?.trim().replace(/\s+/g, " ");
+  const short = input.match(/\(([A-Za-z]{2,8})\)/)?.[1] ?? input.match(/(?:abbreviat\w*|short(?:ened)?|förkortning(?:en)?|acronym)\s*(?:as|to|is|:|=)?\s*["“']?([A-Za-z]{2,8})\b/i)?.[1];
+  return { name: name ? name.replace(/\b\w/g, (x) => x.toUpperCase()) : undefined, short: short?.toUpperCase() };
+}
+
+function allianceCreate(c: Ctx): R {
+  const { name, short } = allianceName(c.ctx.input);
+  const tt = has(c, /\b(economic|trade|customs|market)\b/) ? "economic" : has(c, /\b(political|diplomatic)\b/) ? "political" : "defense";
+  if (!c.t.length) return base(c, "alliance", { verdict: "clarify", feasibility: 0, open: "alliances",
+    interpretation: `Found a new ${tt} alliance${name ? ` – the ${name}` : ""}.`,
+    narrative: `Which countries should we invite as founding members? Name them (for example "Create an alliance called the African Defence Alliance (ADA) with Kenya and Ethiopia"), or use the form in the Alliances tab.` });
+  const fullName = name ?? `${c.p.name.split(" ")[0]}-led ${tt === "defense" ? "Defence Alliance" : tt === "economic" ? "Economic Community" : "Political Union"}`;
+  const abbr = (short ?? fullName.split(/[\s-]+/).filter((x) => x && !/^(of|and|the|for)$/i.test(x)).map((x) => x[0]).join("")).toUpperCase().slice(0, 8);
+  const r = negotiate(c, "alliance", c.t.map((t) => t.id), `${fullName} (${abbr})`, `Found the ${fullName} (${abbr}), a ${tt} alliance with ${list(c.t.map((t) => t.name))}.`, { name: fullName, short: abbr, treatyType: tt });
+  return { ...r, intent: "alliance_create", open: "alliances" };
+}
+
+const VOTE_WORDS: [RegExp, VoteKind][] = [
+  [/\b(declare war|invade|invasion|attack|military (action|operation|strike)|go to war|war against|war on)\b/, "war"],
+  [/\b(lift|remove|end)\b.*\bsanction/, "aid"],
+  [/\b(sanction|embargo)/, "sanction"],
+  [/\b(expel|kick (out)?|throw out|remove|suspend)\b/, "expel"],
+  [/\b(invite|admit|accept|enlarge|bring in|let in|join)\b/, "invite"],
+  [/\b(exercise|drill|show of force|manoeuv|maneuv)/, "exercise"],
+  [/\b(aid|help|assist|support|relief)\b/, "aid"],
+  [/\b(condemn|denounce|criticize|warn)\b/, "condemn"],
+  [/\b(peace|ceasefire|cease-fire|truce)\b/, "peace"],
+];
+
+/** Allt som nämner spelarens allians: omröstning, översikt eller skapande. */
+function allianceRouting(c: Ctx): R | null {
+  const { w, p } = c;
+  const named = c.ctx.treaties.map((x) => w.treaties.find((t) => t.id === x.id)!).filter((t) => t?.members.includes(p.id) && !t.hub);
+  const refers = ALLY_REF.test(c.low) || named.length > 0;
+  if (!refers) return null;
+  const kind = VOTE_WORDS.find(([re]) => re.test(c.low))?.[1];
+  if (!ALLY_REF.test(c.low) && !kind) return null;
+  if (/\b(create|form|found|establish|set up|start)\b.{0,25}\b(new|own)\b/.test(c.low) || allianceName(c.ctx.input).name && /\b(create|form|found|establish)\b/.test(c.low)) return allianceCreate(c);
+  if (/\b(leave|exit|withdraw from|quit)\b/.test(c.low) && named.length) return null;
+  const mine = playerAlliances(w as WorldState, p.id);
+  const t = named[0] ?? mine[0];
+  if (!t) return base(c, "alliance_info", { verdict: "briefing", feasibility: 0, open: "alliances", interpretation: "Alliance matters.",
+    narrative: `${p.name} is not a member of any alliance yet. You can found one from the Alliances tab – give it a name and an abbreviation and invite founding members.` });
+  if (!kind) return allianceBriefing(c, mine);
+  const target = c.t.find((x) => x.id !== p.id);
+  if (!target) return base(c, "alliance_vote", { verdict: "clarify", feasibility: 0, open: "alliances", interpretation: `Propose a ${t.short} vote: ${VOTE_INFO[kind].label.toLowerCase()}.`,
+    narrative: `Against which country? Name it, or use the "Propose a vote" form in the Alliances tab.` });
+  const draft = { id: "draft", treatyId: t.id, proposer: p.id, kind, target: target.id, title: "", rule: ruleFor(kind), votes: {}, reasons: {}, status: "open" as const, opened: w.date, closes: w.date };
+  const views = t.members.filter((m) => m !== p.id && m !== target.id).map((m) => ({ m, ...position(w as WorldState, m, draft) }));
+  const yes = views.filter((v) => v.choice === "yes").length, no = views.filter((v) => v.choice === "no");
+  const feas = Math.round(Math.max(3, Math.min(95, ruleFor(kind) === "consensus" ? (no.length ? 12 / no.length : 85) : (100 * (yes + 1)) / (views.length + 1))));
+  return base(c, "alliance_vote", {
+    verdict: "executed", feasibility: feas, open: "alliances",
+    interpretation: `Ask the ${t.name} (${t.short}) to vote: ${VOTE_INFO[kind].label.toLowerCase()} – ${target.name}.`,
+    narrative: `We have tabled a motion in the ${t.short}: ${VOTE_INFO[kind].verb} ${target.name}. Members have ten days to vote (${RULE_LABEL[ruleFor(kind)].toLowerCase()}). Early soundings: ${yes} in favor, ${no.length} against, ${views.length - yes - no.length} undecided.`,
+    risks: no.slice(0, 3).map((v) => `${nm(c, v.m)} is likely to vote no: ${v.reason}.`),
+    advisors: [{ role: "Alliance Envoy", view: feas > 60 ? "The motion should pass." : no.length ? `Lobby ${list(no.slice(0, 2).map((v) => nm(c, v.m)))} before the vote closes – better relations change votes.` : "Many members are undecided." }],
+    actions: [{ type: "alliance_vote", treatyId: t.id, proposer: p.id, kind, target: target.id }],
+  });
+}
+
+function allianceBriefing(c: Ctx, mine: Treaty[]): R {
+  const { w, p } = c;
+  const open = (w.votes ?? []).filter((v) => v.status === "open" && mine.some((t) => t.id === v.treatyId));
+  const lines = mine.slice(0, 4).map((t) => `${t.name} (${t.short}): ${t.members.length} members${t.leader ? `, led by ${nm(c, t.leader)}` : ""}.`);
+  return base(c, "alliance_info", { verdict: "briefing", feasibility: 0, open: "alliances", interpretation: "Alliance overview.",
+    narrative: `${lines.join(" ")} ${open.length ? `${open.length} vote${open.length > 1 ? "s are" : " is"} open – ${open.filter((v) => !v.votes[p.id]).length} still need our vote.` : "No votes are open."} You can propose sanctions, joint military action, invitations and more from the Alliances tab, or just tell me (e.g. "Ask our alliance to sanction Iran").`,
+    choices: [{ label: "Open the Alliances tab", command: "Show our alliance" }] });
 }
 
 function trade(c: Ctx): R {

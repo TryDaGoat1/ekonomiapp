@@ -50,6 +50,30 @@ export interface Treaty {
   obligations: string[];
   founded: ISODate;
   active: boolean;
+  /** Grundare/ledare (skapade allianser). */
+  leader?: CountryId;
+}
+
+export type VoteKind = "sanction" | "war" | "invite" | "expel" | "exercise" | "aid" | "condemn" | "peace";
+export type VoteChoice = "yes" | "no" | "abstain";
+
+/** Omröstning inom en allians: kollektiva sanktioner, krig, inval, uteslutning … */
+export interface AllianceVote {
+  id: string;
+  treatyId: string;
+  proposer: CountryId;
+  kind: VoteKind;
+  target: CountryId;
+  title: string;
+  /** consensus = inga nej-röster och minst hälften ja; two_thirds; majority. */
+  rule: "consensus" | "two_thirds" | "majority";
+  votes: Record<CountryId, VoteChoice>;
+  status: "open" | "passed" | "failed";
+  opened: ISODate;
+  closes: ISODate;
+  /** Kort motivering per medlem (visas i alliansvyn). */
+  reasons: Record<CountryId, string>;
+  outcome?: string;
 }
 
 export interface War {
@@ -197,6 +221,8 @@ export interface WorldState {
   occupied: Record<string, CountryId>;
   movements: Record<string, MovementState>;
   dilemmas: Dilemma[];
+  /** Omröstningar i allianser. */
+  votes?: AllianceVote[];
   /** Vapenstillestånd: "A|B" → datum då nya krig mellan paret åter blir möjliga. */
   truces?: Record<string, ISODate>;
   /** Ordningen för relationsmatrisen. */

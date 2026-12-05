@@ -1,5 +1,18 @@
 # Ändringslogg
 
+## 0.3.0 – 2026-12-05
+- **Allianser får en egen flik** i rådgivarpanelen: medlemmar, omröstningar med röstknappar, medlemmarnas
+  ståndpunkter med motivering, formulär för att föreslå omröstningar och för att grunda en egen allians
+  (namn, förkortning, typ, inbjudna grundare), inbjudningar och övriga världens allianser.
+- **Omröstningar** i allianser: kollektiva sanktioner (två tredjedelar), gemensamt krig, inval och uteslutning
+  (konsensus), militärövning, biståndspaket, fördömande och krav på vapenvila (enkel majoritet). Tio dagars röstning;
+  datorstyrda medlemmar röstar efter egna intressen. Antagna beslut verkställs (alla sanktionerar, ja-röstare går i krig …).
+- **Rådgivaren** förstår allianser: "Ask our alliance to sanction Iran", "Föreslå att vår allians ska invadera …",
+  "Create an alliance called the African Defence Alliance (ADA) with Kenya" – och öppnar alliansfliken.
+- **Datorstyrda länder** bildar egna allianser med realistiska namn (t.ex. "Balkan Security Pact", "Moscow Pact"),
+  bjuder in spelaren, föreslår egna omröstningar, ställer ultimatum (häva sanktioner, lämna allians, avträda provins)
+  som kan sluta i krig – även mot spelaren – och föreslår försvarspakter och frihandelsavtal till spelaren.
+
 ## 0.2.0 – 2026-12-04
 - **Provinser**: kartan består av ~3 150 provinser (Natural Earth admin 1, sammanslagna). Ägande och ockupation per provins.
 - **Krig med fronter**: provinser erövras över land eller genom landstigning, flyg-/robotanfall och sjöslag, krigströtthet,

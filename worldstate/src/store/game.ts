@@ -11,6 +11,7 @@ import { newsChoices } from "./reactions";
 
 export type Screen = "menu" | "select" | "game";
 export type Speed = 1 | 2 | 5 | 10;
+export type AdvisorTab = "chat" | "talks" | "alliances" | "agenda";
 export type Sheet = null | "country" | "advisor" | "news" | "menu";
 
 interface GameStore {
@@ -36,6 +37,9 @@ interface GameStore {
   breaking: NewsItem[];
   /** Id för beslutssituation som visas som dialog. */
   dilemmaId: string | null;
+  /** Aktiv flik i rådgivarpanelen. */
+  advisorTab: AdvisorTab;
+  setAdvisorTab(t: AdvisorTab): void;
   flyTo(id: string): void;
   dismissBreaking(): void;
   showDilemma(id: string | null): void;
@@ -66,7 +70,8 @@ export const useGame = create<GameStore>((set, get) => ({
   screen: "menu", world: null, rev: 0, paused: true, speed: 1, selected: null, focus: null,
   mapMode: "political", perspective: "them", panels: { left: true, right: true, bottom: true },
   sheet: null, newsDetail: null, highlight: [], busy: false, unread: 0, menuOpen: false, lastAutosave: null, fly: null,
-  breaking: [], dilemmaId: null,
+  breaking: [], dilemmaId: null, advisorTab: "chat",
+  setAdvisorTab: (advisorTab) => set({ advisorTab }),
   flyTo: (id) => set({ fly: { id, n: (get().fly?.n ?? 0) + 1 }, selected: id }),
   dismissBreaking: () => set({ breaking: get().breaking.slice(1), highlight: [] }),
   showDilemma: (dilemmaId) => set({ dilemmaId }),
@@ -120,6 +125,12 @@ export const useGame = create<GameStore>((set, get) => ({
     for (const n of relevant) notes.push(newsMessage(w, n));
     for (const d of report.dilemmas) notes.push({ id: newId(w, "m"), date: w.date, role: "advisor", text: `Decision required: ${d.title}. ${d.text}`,
       meta: { speaker: "Cabinet Office", choices: d.options.map((o, i) => ({ label: o.label, command: `/choose ${d.id} ${i}` })) } });
+    for (const v of w.votes ?? []) {
+      if (v.status !== "open" || v.opened !== w.date || v.proposer === w.playerId || v.votes[w.playerId]) continue;
+      if (!w.treaties.find((t) => t.id === v.treatyId)?.members.includes(w.playerId)) continue;
+      notes.push({ id: newId(w, "m"), date: w.date, role: "advisor", text: `Alliance vote: ${v.title}. Proposed by ${w.countries[v.proposer]?.name}. Closes ${v.closes}.`,
+        meta: { speaker: "Alliance Envoy", choices: [{ label: "Vote yes", command: `/vote ${v.id} yes` }, { label: "Vote no", command: `/vote ${v.id} no` }, { label: "Abstain", command: `/vote ${v.id} abstain` }] } });
+    }
     if (notes.length) w.chat.push(...notes);
     const pause = report.shouldPause;
     const showBreaking = w.settings.autoPauseImportance > 0 ? report.breaking.slice(0, 3) : [];
@@ -145,7 +156,8 @@ export const useGame = create<GameStore>((set, get) => ({
     if (!w || !text.trim() || get().busy) return;
     set({ busy: true });
     try {
-      await runDecision(w, text);
+      const r = await runDecision(w, text);
+      if (r.open) set({ advisorTab: r.open });
     } finally {
       set({ busy: false, rev: get().rev + 1 });
     }

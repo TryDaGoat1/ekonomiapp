@@ -23,6 +23,14 @@ Avtal är riktiga poster (31 vid start: NATO, EU, CSTO, BRICS m.fl.). Förslag b
 intressemodell (relation, block, ekonomi, risker): ≥14 accepteras, 0–13 motbud, <0 avslag.
 Förhandlingar tar tid (möten), motbud kostar spelaren något.
 
+## Allianser och omröstningar
+Allianser har en egen flik. Medlemmar kan föreslå beslut som röstas om i tio dagar:
+krig, inval och uteslutning kräver konsensus (inga nej-röster), sanktioner två tredjedelar, övrigt enkel majoritet.
+Militära beslut bara i försvarsallianser. Datorstyrda medlemmar röstar efter relationer, hot, kärnvapen, demokrati och
+egen krigsbörda – spelaren kan påverka genom att förbättra relationerna innan omröstningen stänger.
+Datorstyrda stater med en gemensam, starkare fiende bildar regionala allianser och kan bjuda in spelaren.
+Starka, odemokratiska stater ställer ultimatum mot fientliga grannar; vägran kan leda till krig.
+
 ## Provinser och krig
 Världen består av ~3 150 provinser. Varje provins har en legal ägare och kan ockuperas. I krig erövrar sidorna
 provinser längs fronten (eller via landstigning inom räckhåll). Takten beror på styrkeförhållande (militär förmåga,

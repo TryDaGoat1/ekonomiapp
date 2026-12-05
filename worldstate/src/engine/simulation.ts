@@ -6,6 +6,7 @@ import { processNegotiations, type NegotiationOutcome } from "./negotiations";
 import { processWars } from "./war";
 import { monthlyMovements } from "./separatism";
 import { processDilemmas } from "./dilemmas";
+import { monthlyAllianceActivity, monthlyAllianceFormation, monthlyOffersToPlayer, monthlyUltimatums, processVotes } from "./alliances";
 import type { NewsItem, WorldState } from "./types";
 
 export interface TickReport {
@@ -30,7 +31,12 @@ export function advanceDay(w: WorldState): TickReport {
     monthlyEconomy(w);
     monthlyRelationDrift(w);
     monthlyMovements(w);
+    monthlyAllianceFormation(w);
+    monthlyAllianceActivity(w);
+    monthlyUltimatums(w);
+    monthlyOffersToPlayer(w);
   }
+  processVotes(w);
   processWars(w);
   dailyWorldEvents(w);
   processDilemmas(w);

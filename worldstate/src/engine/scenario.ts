@@ -94,6 +94,7 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
     occupied: {},
     movements: initialMovements(),
     dilemmas: [],
+    votes: [],
     relationIds: Object.keys(countries).sort(),
     relations: [],
     relationBaseline: [],

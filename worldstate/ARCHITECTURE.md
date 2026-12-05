@@ -35,6 +35,8 @@ månatlig ekonomi/relationsdrift. All slump via seedad mulberry32 i `WorldState`
 - `engine/war.ts` daglig krigsrunda, kapitulation, fred (`endWar`), eliminering av stater.
 - `engine/separatism.ts` självständighetsrörelser och `declareIndependence` (nya länder läggs till i relationsmatrisen).
 - `engine/dilemmas.ts` beslutssituationer; valen är vanliga motoråtgärder (`/choose id n`).
+- `engine/alliances.ts` omröstningar (`alliance_vote`, `vote_cast`, `processVotes`), AI-allianser, ultimatum, erbjudanden.
+  Rådgivaren returnerar `open: "alliances"` för att byta flik; kommandon `/vote`, `/vote-propose`, `/alliance-create`.
 - `ai/normalize.ts` stavfelsrättning, svenska → engelska, vardagliga fraser → kanoniska order.
 
 ## Karta

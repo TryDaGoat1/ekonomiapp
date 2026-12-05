@@ -11,7 +11,7 @@ import { buildContext } from "./context";
 import { mockProvider } from "./mock/provider";
 import { DecisionResponseSchema, type AIProvider } from "./types";
 
-export interface DecisionResult { messages: ChatMessage[] }
+export interface DecisionResult { messages: ChatMessage[]; open?: "alliances" }
 
 let provider: AIProvider = mockProvider;
 export const setProvider = (p: AIProvider) => { provider = p; };
@@ -41,6 +41,40 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
     const r = resolveDilemma(w, choose[1], Number(choose[2]));
     out.push(msg(w, r.ok ? "advisor" : "system", r.message, { speaker: "Cabinet Office" }));
     return finish(w, out);
+  }
+
+  const vote = text.match(/^\/vote\s+(\S+)\s+(yes|no|abstain)/);
+  if (vote) {
+    const v = w.votes?.find((x) => x.id === vote[1]);
+    out[0].text = `Vote ${vote[2]}${v ? ` – ${v.title}` : ""}`;
+    const r = applyAll(w, [{ type: "vote_cast", voteId: vote[1], member: w.playerId, choice: vote[2] }]);
+    out.push(msg(w, r.errors.length ? "system" : "advisor", r.errors[0] ?? `Our vote is recorded: ${vote[2]}. The result is announced when the vote closes${v ? ` on ${v.closes}` : ""}.`, { speaker: "Alliance Envoy" }));
+    return { ...finish(w, out), open: "alliances" };
+  }
+  const propose = text.match(/^\/vote-propose\s+(\S+)\s+(\w+)\s+(\S+)/);
+  if (propose) {
+    const t = w.treaties.find((x) => x.id === propose[1]);
+    out[0].text = `Propose ${t?.short ?? "alliance"} vote: ${propose[2]} – ${w.countries[propose[3]]?.name ?? propose[3]}`;
+    const r = applyAll(w, [{ type: "alliance_vote", treatyId: propose[1], proposer: w.playerId, kind: propose[2], target: propose[3] }]);
+    out.push(msg(w, r.errors.length ? "system" : "advisor", r.errors.length ? `The motion could not be tabled: ${r.errors[0]}` : `${r.effects[0]}. Members will vote over the next ten days.`, { speaker: "Alliance Envoy" }));
+    return { ...finish(w, out), open: "alliances" };
+  }
+  const create = text.match(/^\/alliance-create\s+(\{.*\})\s*$/s);
+  if (create) {
+    let spec: { name?: unknown; short?: unknown; type?: unknown; members?: unknown } = {};
+    try { spec = JSON.parse(create[1]); } catch { /* ogiltig */ }
+    const name = typeof spec.name === "string" ? spec.name.trim().slice(0, 70) : "";
+    const short = typeof spec.short === "string" ? spec.short.trim().toUpperCase().slice(0, 8) : "";
+    const type = spec.type === "economic" || spec.type === "political" ? spec.type : "defense";
+    const parties = (Array.isArray(spec.members) ? spec.members : []).filter((m): m is string => typeof m === "string" && !!w.countries[m]?.alive && m !== w.playerId).slice(0, 30);
+    out[0].text = `Found the ${name || "new alliance"}${short ? ` (${short})` : ""}`;
+    if (name.length < 3 || !short || !parties.length) {
+      out.push(msg(w, "system", "An alliance needs a name, an abbreviation and at least one invited founding member."));
+      return { ...finish(w, out), open: "alliances" };
+    }
+    const n = startNegotiation(w, { kind: "alliance", title: `${name} (${short})`, proposer: w.playerId, parties, terms: { name, short, treatyType: type } });
+    out.push(msg(w, "advisor", `Invitations to found the ${name} (${short}) have been sent to ${parties.map((p) => w.countries[p].name).join(", ")}. First meeting ${n.nextMeeting}. Founders who accept will sign; the alliance is formed if at least one does.`, { speaker: "Foreign Ministry" }));
+    return { ...finish(w, out), open: "alliances" };
   }
 
   const confirmed = text.startsWith("/confirm ");
@@ -73,7 +107,7 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
     risks: r.risks, advisors: r.advisors, effects: [...effects, ...errors.map((e) => `Rejected by engine: ${e}`)], choices: r.choices,
   }));
   for (const re of r.reactions ?? []) if (w.countries[re.country]) out.push(msg(w, "foreign", re.text, { speaker: w.countries[re.country].name }));
-  return finish(w, out, r.interpretation);
+  return { ...finish(w, out, r.interpretation), open: r.open };
 }
 
 function finish(w: WorldState, out: ChatMessage[], interpretation?: string): DecisionResult {

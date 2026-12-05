@@ -16,7 +16,7 @@ const nm = (w: WorldState, id: string) => w.countries[id]?.name ?? id;
 const stat = (country: string, s: string, delta: number): EngineAction => ({ type: "stat", country, stat: s, delta });
 const rel = (from: string, to: string, delta: number, mutual = false): EngineAction => ({ type: "relation", from, to, delta, mutual, lasting: 0.6 });
 
-function open(w: WorldState, key: string, title: string, text: string, options: Option[], defaultOption = options.length - 1, days = 30) {
+export function openDilemma(w: WorldState, key: string, title: string, text: string, options: Option[], defaultOption = options.length - 1, days = 30) {
   if (w.dilemmas.some((d) => d.status === "open" && d.id.startsWith(`dl_${key}`))) return;
   w.dilemmas.push({ id: `dl_${key}_${w.nextId++}`, date: w.date, title, text, options, status: "open", expires: addDays(w.date, days), defaultOption });
 }
@@ -51,7 +51,7 @@ function refugees(w: WorldState): boolean {
   const p = w.playerId;
   const src = (BORDERS[p] ?? []).find((n) => w.countries[n]?.alive && (isAtWar(w, n) || w.countries[n].stats.stability < 30));
   if (!src) return false;
-  open(w, "refugees", `Refugees arrive from ${nm(w, src)}`,
+  openDilemma(w, "refugees", `Refugees arrive from ${nm(w, src)}`,
     `Tens of thousands of people are fleeing ${nm(w, src)} and gathering at our border. Aid agencies urge us to open the crossings.`, [
       { label: "Open the border", hint: "Humanitarian credit, short-term cost, long-term labor supply", actions: [rel(src, p, 6), stat(p, "approval", -3), stat(p, "budgetBalance", -0.15), stat(p, "potentialGrowth", 0.05), { type: "credibility", country: p, delta: 3 }] },
       { label: "Accept a quota", hint: "Balanced response", actions: [rel(src, p, 2), stat(p, "budgetBalance", -0.05)] },
@@ -63,7 +63,7 @@ function refugees(w: WorldState): boolean {
 function strike(w: WorldState): boolean {
   const c = w.countries[w.playerId];
   if (c.stats.inflation < 4 && c.stats.unemployment < 7) return false;
-  open(w, "strike", "Nationwide general strike announced",
+  openDilemma(w, "strike", "Nationwide general strike announced",
     `Unions are calling a general strike over ${c.stats.inflation >= 4 ? "rising living costs" : "job losses"}. Ports, rail and hospitals will be affected.`, [
       { label: "Meet their wage demands", hint: "Ends the strike; adds inflation and spending", actions: [stat(c.id, "approval", 4), stat(c.id, "inflation", 0.5), stat(c.id, "budgetBalance", -0.2)] },
       { label: "Negotiate a compromise", hint: "Partial settlement", actions: [stat(c.id, "approval", 1), stat(c.id, "inflation", 0.2), stat(c.id, "gdpGrowth", -0.1)] },
@@ -79,7 +79,7 @@ function investment(w: WorldState): boolean {
   const inv = pick(w, partners);
   const a = w.countries[inv];
   const dir = a.alignment > 0.3 ? 0.03 : a.alignment < -0.3 ? -0.03 : 0;
-  open(w, `invest_${inv}`, `${a.name} offers a major investment package`,
+  openDilemma(w, `invest_${inv}`, `${a.name} offers a major investment package`,
     `A consortium backed by ${a.name} proposes to build a factory complex and port terminal in our country, worth billions. Critics warn of strategic dependence.`, [
       { label: "Accept the investment", hint: "Growth and jobs; closer to their orbit", actions: [stat(p, "potentialGrowth", 0.15), stat(p, "unemployment", -0.3), rel(inv, p, 5, true), { type: "alignment", country: p, delta: dir }] },
       { label: "Accept with security screening", hint: "Smaller gains, less risk", actions: [stat(p, "potentialGrowth", 0.07), rel(inv, p, 1)] },
@@ -93,7 +93,7 @@ function espionage(w: WorldState): boolean {
   const foes = w.relationIds.filter((id) => id !== p && getRelation(w, p, id) < 35 && w.countries[id].stats.gdp > 100);
   if (!foes.length) return false;
   const f = pick(w, foes);
-  open(w, `spy_${f}`, `Spy ring linked to ${nm(w, f)} uncovered`,
+  openDilemma(w, `spy_${f}`, `Spy ring linked to ${nm(w, f)} uncovered`,
     `Our security service has arrested several people suspected of spying for ${nm(w, f)} on defense research. The media is demanding a response.`, [
       { label: "Expel their diplomats", hint: "Strong signal; relations worsen", actions: [rel(f, p, -8), rel(p, f, -4), stat(p, "approval", 2), { type: "news", headline: `${nm(w, p)} expels ${nm(w, f)} diplomats over espionage`, body: `The expulsions follow the arrest of a suspected spy ring.`, countries: [p, f], category: "diplomacy", importance: 2 }] },
       { label: "Lodge a formal protest", hint: "Measured response", actions: [rel(f, p, -2)] },
@@ -108,7 +108,7 @@ function armsRequest(w: WorldState): boolean {
   if (!war) return false;
   const friend = [...war.defenders, ...war.attackers].find((m) => getRelation(w, p, m) >= 60)!;
   const enemy = sideOf(war, friend) === 0 ? war.defenders[0] : war.attackers[0];
-  open(w, `arms_${war.id}`, `${nm(w, friend)} asks for weapons`,
+  openDilemma(w, `arms_${war.id}`, `${nm(w, friend)} asks for weapons`,
     `${nm(w, friend)} is fighting ${nm(w, enemy)} and has formally requested air defense systems, artillery ammunition and financial support from us.`, [
       { label: "Send weapons and money", hint: "Strengthens them at the front; angers their enemy", actions: [{ type: "war_support", country: p, supports: friend, active: true }, rel(friend, p, 10), rel(enemy, p, -12), stat(p, "budgetBalance", -0.25), stat(p, "readiness", -2)] },
       { label: "Humanitarian aid only", hint: "Goodwill without escalation", actions: [rel(friend, p, 3), stat(p, "budgetBalance", -0.05)] },
@@ -120,7 +120,7 @@ function armsRequest(w: WorldState): boolean {
 function scandal(w: WorldState): boolean {
   const c = w.countries[w.playerId];
   if (c.stats.corruption < 30 && !chance(w, 0.3)) return false;
-  open(w, "scandal", "Corruption scandal engulfs a senior minister",
+  openDilemma(w, "scandal", "Corruption scandal engulfs a senior minister",
     `Leaked documents suggest a cabinet minister steered public contracts to a company owned by relatives. The opposition demands a resignation.`, [
       { label: "Fire the minister and order an inquiry", hint: "Short-term turmoil, restores trust", actions: [stat(c.id, "approval", 3), stat(c.id, "stability", -1), stat(c.id, "corruption", -2)] },
       { label: "Defend the minister", hint: "Keeps the coalition together; trust erodes", actions: [stat(c.id, "approval", -5), stat(c.id, "corruption", 1)] },
@@ -131,7 +131,7 @@ function scandal(w: WorldState): boolean {
 function energy(w: WorldState): boolean {
   const c = w.countries[w.playerId];
   if (c.stats.energySecurity > 60) return false;
-  open(w, "energy", "Energy prices spike",
+  openDilemma(w, "energy", "Energy prices spike",
     `Electricity and fuel prices have jumped by a third after supply disruptions abroad. Households and industry are calling for help.`, [
       { label: "Subsidize energy bills", hint: "Popular but expensive", actions: [stat(c.id, "approval", 3), stat(c.id, "budgetBalance", -0.5), stat(c.id, "inflation", -0.3)] },
       { label: "Fast-track domestic energy", hint: "Investment for long-term security", actions: [stat(c.id, "budgetBalance", -0.3), { type: "schedule", days: 540, title: "New energy capacity online", actions: [stat(c.id, "energySecurity", 10)] }] },
@@ -145,7 +145,7 @@ function cyber(w: WorldState): boolean {
   const foes = w.relationIds.filter((id) => id !== p && getRelation(w, id, p) < 30 && w.countries[id].stats.tech > 55);
   if (!foes.length) return false;
   const f = pick(w, foes);
-  open(w, `cyber_${f}`, `Major cyberattack traced to ${nm(w, f)}`,
+  openDilemma(w, `cyber_${f}`, `Major cyberattack traced to ${nm(w, f)}`,
     `Hackers disrupted our payment systems and a regional power grid for two days. Intelligence agencies attribute the attack to groups tied to ${nm(w, f)}.`, [
       { label: "Retaliate in kind", hint: "Deterrence; risk of escalation", actions: [rel(f, p, -6, true), stat(p, "approval", 2), stat(f, "stability", -1)] },
       { label: "Impose sanctions", hint: "Economic pressure", actions: [{ type: "sanction", from: p, to: f, active: true }, rel(f, p, -5)] },
@@ -169,7 +169,7 @@ function peaceOffers(w: WorldState) {
     const recent = w.dilemmas.some((d) => d.id.startsWith(`dl_peace_${war.id}`) && d.date > addDays(w.date, -90));
     if (recent || !(losing || winning) || !chance(w, 0.03)) continue;
     const keep = score > 0 ? "We keep the territory we hold." : score < 0 ? `${nm(w, enemy)} keeps the territory it holds.` : "Both sides return to pre-war borders.";
-    open(w, `peace_${war.id}`, `${nm(w, enemy)} proposes a ceasefire`,
+    openDilemma(w, `peace_${war.id}`, `${nm(w, enemy)} proposes a ceasefire`,
       `Through intermediaries, ${nm(w, enemy)} offers to end the ${war.name}. War score: ${score > 0 ? "+" : ""}${score} (${score > 0 ? "in our favor" : score < 0 ? "against us" : "even"}). ${keep}`, [
         { label: "Accept peace", hint: "Ends the war; current front line becomes the border", actions: [{ type: "war_end", a: p, b: enemy }, { type: "stat", country: p, stat: "approval", delta: 4 }] },
         { label: "Fight on", hint: "Seek a better outcome; exhaustion grows", actions: [] },

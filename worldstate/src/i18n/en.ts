@@ -46,6 +46,7 @@ export const en = {
   "tab.diplomacy": "Diplomacy",
   "tab.chat": "Advisor",
   "tab.talks": "Talks",
+  "tab.alliances": "Alliances",
   "tab.agenda": "Agenda",
   "advisor.placeholder": "Describe a decision, e.g. “Propose a defense pact with Norway”",
   "advisor.send": "Send",

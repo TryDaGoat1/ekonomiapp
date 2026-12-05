@@ -17,6 +17,7 @@ const VOCAB = [
   "humanitarian", "assistance", "strengthen", "deepen", "normalize", "apologize", "expel", "punish", "threaten",
   "conscription", "reserves", "counteroffensive", "separatists", "referendum", "government", "democracy", "republic",
   "monarchy", "election", "elections", "police", "corruption", "climate", "space", "program", "programme", "build",
+  "invite", "exercise", "coalition", "create", "found", "establish", "members", "abbreviation", "called", "named",
 ];
 
 /** Svenska ord och fraser → engelska motsvarigheter (enkla, ordvisa). */
@@ -30,6 +31,8 @@ const SV: [RegExp, string][] = [
   [/\bmobiliser\w*/g, "mobilize"], [/\boffensiv\w*/g, "offensive"], [/\bförsvar\w*/g, "defense"], [/\bmed\b/g, "with"], [/\bmot\b/g, "against"],
   [/\bgå med i\b/g, "join"], [/\blämna\b/g, "leave"], [/\bgå ur\b/g, "leave"], [/\bbistånd\w*/g, "aid"], [/\bhjälp\w*/g, "help"],
   [/\bstatsbesök\w*/g, "state visit"], [/\bbesök\w*/g, "visit"], [/\bvår\w*\b/g, "our"], [/\bgör\b/g, "make"], [/\bläge\w*/g, "situation"],
+  [/\bmin(a)?\b/g, "my"], [/\b(rösta\w*|omröstning\w*)/g, "vote"], [/\bbjud(a)? in\b/g, "invite"], [/\butesl\w*/g, "expel"], [/(?<=\s)övning\S*/g, "exercise"],
+  [/\bskapa\w*/g, "create"], [/\bbilda\w*/g, "form"], [/\bgrunda\w*/g, "found"], [/\bny(a|tt)?\b/g, "new"], [/\begen?\b|\beget\b/g, "own"], [/\bsom heter\b|\bkallad\b/g, "called"],
 ];
 
 /** Vardagliga formuleringar → kanoniska order som tolkaren känner igen. */

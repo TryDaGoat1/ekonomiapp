@@ -114,9 +114,16 @@ function conclude(w: WorldState, n: Negotiation, parties: CountryId[]): Negotiat
 
   switch (n.kind) {
     case "alliance":
-      actions.push({ type: "treaty_create", name: String(n.terms.name ?? `${names} Defense Pact`), short: String(n.terms.short ?? "Pact"), treatyType: "defense", capTier: 1, members: all, obligations: ["mutual_defense"] });
-      rel(8);
-      body = `${names} signed a mutual defense pact. An attack on one will be treated as an attack on all.`;
+    {
+      const tt = n.terms.treatyType === "economic" || n.terms.treatyType === "political" ? n.terms.treatyType : "defense";
+      const obligations = tt === "defense" ? ["mutual_defense", "military_coordination"] : tt === "economic" ? ["free_trade"] : ["political_coordination"];
+      const tname = String(n.terms.name ?? `${names} ${tt === "defense" ? "Defense Pact" : tt === "economic" ? "Economic Partnership" : "Political Union"}`);
+      actions.push({ type: "treaty_create", name: tname, short: String(n.terms.short ?? "Pact").slice(0, 24), treatyType: tt, capTier: 1, members: all, obligations, leader: n.proposer });
+      if (tt === "economic") for (const c of all) actions.push({ type: "stat", country: c, stat: "potentialGrowth", delta: 0.15 });
+      rel(tt === "defense" ? 8 : 5);
+      headline = n.terms.name ? `${tname} founded` : headline;
+      body = tt === "defense" ? `${names} signed a mutual defense pact${n.terms.name ? `, the ${tname} (${n.terms.short})` : ""}. An attack on one will be treated as an attack on all.` : `${names} founded the ${tname}${n.terms.short ? ` (${n.terms.short})` : ""}.`;
+    }
       break;
     case "trade":
       actions.push({ type: "treaty_create", name: String(n.terms.name ?? `${names} Free Trade Agreement`), short: "FTA", treatyType: "economic", capTier: 1, members: all, obligations: ["free_trade"] });

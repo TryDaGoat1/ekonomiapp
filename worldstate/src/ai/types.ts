@@ -28,6 +28,8 @@ export const DecisionResponseSchema = z.object({
   }).optional(),
   reactions: z.array(z.object({ country: z.string(), text: z.string().max(300) })).max(6).optional(),
   choices: z.array(z.object({ label: z.string().max(80), command: z.string().max(300) })).max(5).optional(),
+  /** Gränssnittsvy som bör öppnas efter svaret (t.ex. alliansfliken). */
+  open: z.enum(["alliances"]).optional(),
 });
 export type DecisionResponse = z.infer<typeof DecisionResponseSchema>;
 

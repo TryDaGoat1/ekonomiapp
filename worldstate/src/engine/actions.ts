@@ -2,6 +2,7 @@
  * Motoråtgärder: det enda sättet att ändra spelvärlden.
  * AI-svar (mock eller riktig modell) översätts till dessa, valideras med Zod och regler, och appliceras här.
  */
+import { castVote, startVote } from "./alliances";
 import { z } from "zod";
 import { addDays } from "./date";
 import {
@@ -24,7 +25,7 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("stat"), country: Id, stat: z.string(), delta: z.number() }),
     z.object({ type: z.literal("alignment"), country: Id, delta: z.number().min(-1).max(1) }),
     z.object({ type: z.literal("credibility"), country: Id, delta: z.number().min(-50).max(50) }),
-    z.object({ type: z.literal("treaty_create"), name: z.string().min(2).max(80), short: z.string().min(1).max(24), treatyType: z.enum(["defense", "political", "economic", "integration", "organization"]), capTier: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]), members: z.array(Id).min(2), obligations: z.array(z.string()) }),
+    z.object({ type: z.literal("treaty_create"), name: z.string().min(2).max(80), short: z.string().min(1).max(24), treatyType: z.enum(["defense", "political", "economic", "integration", "organization"]), capTier: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]), members: z.array(Id).min(2), obligations: z.array(z.string()), leader: Id.optional() }),
     z.object({ type: z.literal("treaty_join"), treatyId: z.string(), country: Id }),
     z.object({ type: z.literal("treaty_leave"), treatyId: z.string(), country: Id }),
     z.object({ type: z.literal("sanction"), from: Id, to: Id, active: z.boolean() }),
@@ -40,6 +41,8 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("government"), country: Id, government: z.enum(GOVS) }),
     z.object({ type: z.literal("currency"), country: Id, code: z.string().min(2).max(5), name: z.string().min(2).max(40) }),
     z.object({ type: z.literal("news"), headline: z.string().min(3).max(160), body: z.string().max(1200), countries: z.array(Id), category: z.enum(NEWS_CATS), importance: z.union([z.literal(1), z.literal(2), z.literal(3)]), breaking: z.boolean().optional() }),
+    z.object({ type: z.literal("alliance_vote"), treatyId: z.string(), proposer: Id, kind: z.enum(["sanction", "war", "invite", "expel", "exercise", "aid", "condemn", "peace"]), target: Id }),
+    z.object({ type: z.literal("vote_cast"), voteId: z.string(), member: Id, choice: z.enum(["yes", "no", "abstain"]) }),
     z.object({ type: z.literal("schedule"), days: z.number().int().min(1).max(3650), title: z.string().max(120), actions: z.array(z.unknown()), condition: z.object({ kind: z.enum(["country_alive", "not_at_war", "negotiation_open"]), ref: z.string(), ref2: z.string().optional() }).optional() }),
   ]),
 );
@@ -49,7 +52,7 @@ export type EngineAction =
   | { type: "stat"; country: string; stat: string; delta: number }
   | { type: "alignment"; country: string; delta: number }
   | { type: "credibility"; country: string; delta: number }
-  | { type: "treaty_create"; name: string; short: string; treatyType: "defense" | "political" | "economic" | "integration" | "organization"; capTier: 0 | 1 | 2 | 3; members: string[]; obligations: string[] }
+  | { type: "treaty_create"; name: string; short: string; treatyType: "defense" | "political" | "economic" | "integration" | "organization"; capTier: 0 | 1 | 2 | 3; members: string[]; obligations: string[]; leader?: string }
   | { type: "treaty_join"; treatyId: string; country: string }
   | { type: "treaty_leave"; treatyId: string; country: string }
   | { type: "sanction"; from: string; to: string; active: boolean }
@@ -65,6 +68,8 @@ export type EngineAction =
   | { type: "government"; country: string; government: (typeof GOVS)[number] }
   | { type: "currency"; country: string; code: string; name: string }
   | { type: "news"; headline: string; body: string; countries: string[]; category: NewsCategory; importance: 1 | 2 | 3; breaking?: boolean }
+  | { type: "alliance_vote"; treatyId: string; proposer: string; kind: import("./types").VoteKind; target: string }
+  | { type: "vote_cast"; voteId: string; member: string; choice: import("./types").VoteChoice }
   | { type: "schedule"; days: number; title: string; actions: unknown[]; condition?: { kind: "country_alive" | "not_at_war" | "negotiation_open"; ref: string; ref2?: string } };
 
 export interface ApplyResult { ok: boolean; error?: string; effect?: string }
@@ -118,7 +123,7 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
     case "treaty_create": {
       const members = [...new Set(a.members)].filter((m) => alive(w, m));
       if (members.length < 2) return fail("A treaty needs at least two living members");
-      const t = { id: newId(w, "t"), name: a.name, short: a.short, type: a.treatyType, capTier: a.capTier, members, obligations: a.obligations, founded: w.date, active: true };
+      const t = { id: newId(w, "t"), name: a.name, short: a.short, type: a.treatyType, capTier: a.capTier, members, obligations: a.obligations, founded: w.date, active: true, ...(a.leader && members.includes(a.leader) ? { leader: a.leader } : {}) };
       w.treaties.push(t);
       return { ok: true, effect: `Treaty created: ${a.name} (${members.map((m) => name(w, m)).join(", ")})` };
     }
@@ -221,6 +226,10 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
       addNews(w, { ...a, countries: a.countries.filter((c) => alive(w, c)) });
       return { ok: true };
     }
+    case "alliance_vote":
+      return startVote(w, a);
+    case "vote_cast":
+      return castVote(w, a.voteId, a.member, a.choice);
     case "schedule": {
       w.scheduled.push({ id: newId(w, "ev"), due: addDays(w.date, a.days), title: a.title, actions: a.actions, condition: a.condition, status: "pending", source: "player" });
       return { ok: true, effect: `Scheduled: ${a.title} (${a.days} days)` };

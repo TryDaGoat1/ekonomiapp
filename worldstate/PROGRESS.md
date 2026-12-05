@@ -1,5 +1,13 @@
 # Status
 
+## Testat och fungerar (0.3)
+- 53 enhetstester gröna (nytt: alliansomröstningar, krigsbeslut, ogiltiga förslag, namngivning, 10 års simulering
+  med nya allianser/ultimatum, rådgivarens alliansorder på engelska och svenska, `/vote`, `/alliance-create`).
+- Webbläsartest 1280 px och 390 px: "Ask our alliance to sanction Iran" öppnar alliansfliken med omröstning;
+  egen allians "Nordic Shield Alliance" grundas via formuläret och syns som förhandling (NSA).
+- Stickprov 10 år (Sverige, Polen, Taiwan): 3–5 nya allianser per decennium, 40–90 omröstningar, enstaka ultimatum;
+  Ryssland ställde ultimatum till Polen som ledde till krig.
+
 ## Testat och fungerar (0.2)
 - 40 enhetstester (motor, krig, provinser, självständighet, beslut, migrering, tolerant rådgivare) gröna; typkontroll ren; bygge OK.
 - Webbläsartest på 1280 px och 390 px, även under undersökväg som förhandsvisningen: nytt spel → Sverige → sanktioner →

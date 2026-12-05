@@ -56,6 +56,22 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   await panel.getByLabel("Decision").press("Enter");
   await page.waitForTimeout(400);
   ok(!(await panel.getByTestId("chat-log").textContent()).includes("could not map"), `${vp.name}: typo-tolerant advisor`);
+  // Allianser: fritext om "vår allians" öppnar alliansfliken med en omröstning
+  await panel.getByLabel("Decision").fill("Ask our alliance to sanction Iran");
+  await panel.getByLabel("Decision").press("Enter");
+  await page.waitForTimeout(500);
+  ok(await panel.getByTestId("alliances-panel").count() === 1, `${vp.name}: advisor opens alliance tab`);
+  ok(await panel.getByTestId("vote-card").count() > 0, `${vp.name}: alliance vote listed`);
+  await panel.getByRole("button", { name: "Found new alliance" }).click();
+  await panel.getByLabel("Alliance name").fill("Nordic Shield Alliance");
+  await panel.getByLabel("Search countries").fill("Norw");
+  await panel.getByTestId("create-alliance").getByRole("button", { name: /Norway/ }).click();
+  await panel.getByRole("button", { name: /Send invitations/ }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${SHOTS}/${vp.name}-9-alliances.png` });
+  await panel.getByRole("tab", { name: /Talks/ }).click();
+  ok((await panel.textContent()).includes("Nordic Shield Alliance (NSA)"), `${vp.name}: own alliance negotiation started`);
+  await panel.getByRole("tab", { name: /Advisor/ }).click();
   // Krig: fronten och krigsläget visas
   await panel.getByLabel("Decision").fill("/confirm Declare war on Russia");
   await panel.getByLabel("Decision").press("Enter");
@@ -71,8 +87,8 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
     }
   };
   await dismiss();
+  await page.getByRole("button", { name: /^10x/ }).click({ timeout: 3000 }).catch(() => page.getByRole("button", { name: /^2x/ }).click());
   await page.getByRole("button", { name: "Resume time" }).click();
-  await page.getByRole("button", { name: /^10x/ }).click({ trial: false }).catch(() => page.getByRole("button", { name: /^2x/ }).click());
   for (let i = 0; i < 8; i++) { await page.waitForTimeout(1000); await dismiss(); if (await page.getByRole("button", { name: "Resume time" }).count()) await page.getByRole("button", { name: "Resume time" }).click(); }
   if (await page.getByRole("button", { name: "Pause time" }).count()) await page.getByRole("button", { name: "Pause time" }).click();
   await dismiss();

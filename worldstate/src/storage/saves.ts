@@ -58,6 +58,7 @@ export function migrate(w: WorldState): WorldState {
   w.occupied ??= {};
   w.movements ??= initialMovements();
   w.dilemmas ??= [];
+  w.votes ??= [];
   w.schemaVersion = SCHEMA_VERSION;
   return w;
 }

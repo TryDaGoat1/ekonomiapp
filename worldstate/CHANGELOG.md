@@ -1,5 +1,17 @@
 # Ändringslogg
 
+## 0.6.0 – 2026-12-05
+- **Färre pauser**: spelet pausar bara när något avgörande händer oss (krig mot oss, huvudstaden faller). Strider,
+  nyheter och beslut pausar inte; beslutssituationer visas i en ruta i hörnet medan tiden går.
+- **Allt har ett pris**: ny armé, flyganfall, spionage, mobilisering och fredsbud öppnar en bekräftelseruta med de
+  verkliga följderna (samma siffror som motorn drar): kostnad i BNP, skuld, tillväxt, folkets stöd, stabilitet,
+  beredskap, risk för civila offer och avslöjande.
+  - Högst 2 nya arméer per år; den andra kostar mer och gör folket argare. Rekryter är oerfarna.
+  - Flyganfall: efter 5 på 30 dagar sjunker verkan kraftigt, förråden töms och fienden enas.
+  - Mobilisering ger mindre andra gången; upprepade fredsbud ser svaga ut och sänker oddsen.
+  - Rådgivaren frågar också om bekräftelse när samma order ges i chatten.
+- **Ockupation på kartan**: grön streckning = mark vi har tagit, röd = vår mark i fiendehand, grå = andras krig.
+
 ## 0.5.0 – 2026-12-05
 - **Nytt stridssystem**: slag pågår dag för dag tills en sida bryts. Utfallet beror på soldater, moral och
   erfarenhet (synliga) och på dolda värden: utbildning (efter ländernas verkliga stridsduglighet), utrustning

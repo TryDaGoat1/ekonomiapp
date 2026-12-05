@@ -11,12 +11,13 @@ import { militaryStrength } from "@/engine/stats";
 import type { CountryState, Treaty, VoteKind, WorldState } from "@/engine/types";
 import type { DecisionContext } from "../context";
 import type { AIProvider, AITools } from "../types";
-import { base, has, list, needTarget, nm, pct, type Ctx, type R } from "./util";
+import { costly, base, has, list, needTarget, nm, pct, type Ctx, type R } from "./util";
 import { normalize } from "../normalize";
 import { buildContext } from "../context";
 import { lastWithTargets, mentions } from "../memory";
 import { airStrike, armyOrder as armyOrderIntent, peaceTerms, regionIndependence, spy, SPY_RE, STRIKE_RE } from "./military";
 import { findArmy } from "@/engine/armies";
+import { mobilizeTerms, mobilizeView } from "@/engine/costs";
 import { aidRequest, intelRequest, wantsAid, wantsIntel } from "./aid";
 import { allMovements } from "@/engine/separatism";
 import { parentOf } from "@/engine/separatism";
@@ -784,18 +785,12 @@ function stance(c: Ctx): R {
 
 function mobilize(c: Ctx): R {
   const { p } = c;
+  const t = mobilizeTerms(c.w as WorldState, p.id);
   const war = c.w.wars.some((x) => sideOf(x, p.id) >= 0);
-  return base(c, "mobilize", { verdict: "executed", feasibility: 90, interpretation: "Order a general mobilization.",
-    narrative: `Reservists are being called up. Readiness rises sharply, but the economy loses workers${war ? " – the public largely accepts it while we are at war" : " and the move will alarm our neighbors"}.`,
-    risks: war ? ["Labor shortages"] : ["Neighbors may see this as a threat"],
-    actions: [
-      { type: "stat", country: p.id, stat: "readiness", delta: 15 },
-      { type: "stat", country: p.id, stat: "gdpGrowth", delta: -0.4 },
-      { type: "stat", country: p.id, stat: "budgetBalance", delta: -0.3 },
-      { type: "stat", country: p.id, stat: "approval", delta: war ? 0 : -4 },
-      ...(war ? [] : (BORDERS[p.id] ?? []).filter((n) => c.w.countries[n]?.alive).map((n) => ({ type: "relation" as const, from: n, to: p.id, delta: -3 }))),
-      { type: "news", headline: `${p.name} orders general mobilization`, body: `${p.name} has called up its military reserves.`, countries: [p.id], category: "military", importance: 2 },
-    ] satisfies EngineAction[] });
+  return costly(c, "mobilize", mobilizeView(c.w as WorldState, p.id), { feasibility: t.n ? 60 : 90, interpretation: "Order a general mobilization.",
+    narrative: t.n ? `The reserves were already called up this year. A new call-up adds little (readiness +${t.readiness}) and hurts the economy and morale at home.` : `Reservists are being called up. Readiness rises sharply, but the economy loses workers${war ? " – the public largely accepts it while we are at war" : " and the move will alarm our neighbors"}.`,
+    risks: [`Growth −${Math.round(t.growth * 10) / 10} points`, ...(t.approval ? [`Approval −${t.approval}`] : []), ...(war ? [] : ["Neighbors may see this as a threat"])],
+    actions: [{ type: "mobilize", country: p.id }] });
 }
 
 function armSupport(c: Ctx): R {

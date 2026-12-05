@@ -4,6 +4,8 @@ import { useState } from "react";
 import { playerAlliances } from "@/engine/alliances";
 import { armyDays, frontProvinces, isIntel, placeName } from "@/engine/armies";
 import { battlesFor } from "@/engine/combat";
+import { MAX_NEW_ARMIES_PER_YEAR, mobilizeView, peaceView, recruitView, spyView, strikeView, usage, type Terms } from "@/engine/costs";
+import ConfirmAction, { type PendingAction } from "./ConfirmAction";
 import { formatDate } from "@/engine/date";
 import { PEACE_TERMS, peaceAppraisal, SPY_OPS, type PeaceTerms, type SpyOp } from "@/engine/ops";
 import { sideOf, sidePower, warScore } from "@/engine/war";
@@ -33,6 +35,9 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
   const [enemy, setEnemy] = useState(foes[0]);
   const E = w.countries[enemy] ? enemy : foes[0];
   const act = (label: string, action: Record<string, unknown>) => void g.send(`/act ${JSON.stringify({ label, action })}`);
+  const [ask, setAsk] = useState<PendingAction | null>(null);
+  const confirm = (terms: Terms, label: string, action: Record<string, unknown>, button: string) => setAsk({ terms, confirm: button, run: () => act(label, action) });
+  const recruits = usage(w, p, "recruit", 365), strikes = usage(w, p, "strike", 30);
   const score = warScore(w, war) * (side === 0 ? 1 : -1);
   const ratio = sidePower(w, war, side) / Math.max(1, sidePower(w, war, (1 - side) as 0 | 1));
   const exUs = war.exhaustion?.[side] ?? 0, exThem = war.exhaustion?.[1 - side] ?? 0;
@@ -121,8 +126,8 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
           ))}
         </ul>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          <Button className="!py-1 text-xs" onClick={() => act("Raise a new army", { type: "army_recruit", country: p })}>Raise new army</Button>
-          <Button className="!py-1 text-xs" onClick={() => void g.send("Mobilize the reserves")}>Mobilize reserves</Button>
+          <Button className="!py-1 text-xs" onClick={() => confirm(recruitView(w, p), "Raise a new army", { type: "army_recruit", country: p }, "Raise army")}>Raise new army ({recruits}/{MAX_NEW_ARMIES_PER_YEAR} this year)</Button>
+          <Button className="!py-1 text-xs" onClick={() => confirm(mobilizeView(w, p), "Mobilize the reserves", { type: "mobilize", country: p }, "Mobilize")}>Mobilize reserves</Button>
         </div>
       </div>
 
@@ -135,7 +140,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
       </div>
 
       <Section title="Military operations">
-        <Button className="!py-1 text-xs" onClick={() => act(`Air strikes on ${w.countries[E]?.name}`, { type: "air_strike", from: p, to: E })}>Air strike</Button>
+        <Button className="!py-1 text-xs" onClick={() => confirm(strikeView(w, p, E), `Air strikes on ${w.countries[E]?.name}`, { type: "air_strike", from: p, to: E }, "Launch strikes")}>Air strike{strikes ? ` (${strikes} in 30 d)` : ""}</Button>
         <Button className="!py-1 text-xs" onClick={() => void g.send("Ask for military help")}>Request military help</Button>
         {alliances.map((t) => (
           <Button key={t.id} className="!py-1 text-xs" disabled={openVote(t.id)} onClick={() => act(`Ask ${t.short} to join the war`, { type: "alliance_vote", treatyId: t.id, proposer: p, kind: "war", target: E })}>
@@ -146,7 +151,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
 
       <Section title="Intelligence and covert action">
         {(["intel", "sabotage", "propaganda", "unrest", "cyber"] as SpyOp[]).map((op) => (
-          <Button key={op} className="!py-1 text-xs" title={SPY_OPS[op].desc} onClick={() => act(`${SPY_OPS[op].label}: ${w.countries[E]?.name}`, { type: "spy_op", from: p, to: E, op })}>{SPY_OPS[op].label}</Button>
+          <Button key={op} className="!py-1 text-xs" title={SPY_OPS[op].desc} onClick={() => confirm(spyView(w, p, E, SPY_OPS[op].label), `${SPY_OPS[op].label}: ${w.countries[E]?.name}`, { type: "spy_op", from: p, to: E, op }, "Order operation")}>{SPY_OPS[op].label}</Button>
         ))}
       </Section>
 
@@ -159,7 +164,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
             return (
               <li key={k}>
                 <button className="flex w-full items-start gap-2 rounded-sm border border-line px-2 py-1.5 text-left text-xs hover:border-accent" data-testid={`peace-${k}`}
-                  onClick={() => act(`Offer ${w.countries[E]?.name}: ${PEACE_TERMS[k].label.toLowerCase()}`, { type: "peace_offer", from: p, to: E, terms: k })}>
+                  onClick={() => confirm(peaceView(w, p, E, PEACE_TERMS[k].label, odds), `Offer ${w.countries[E]?.name}: ${PEACE_TERMS[k].label.toLowerCase()}`, { type: "peace_offer", from: p, to: E, terms: k }, "Send offer")}>
                   <span className="flex-1"><span className="block text-ink">{PEACE_TERMS[k].label}</span><span className="text-ink-3">{PEACE_TERMS[k].desc}</span></span>
                   <span className={cx("shrink-0", ap.score >= 5 ? "text-ok" : ap.score >= -5 ? "text-ink-2" : "!text-danger")}>{odds}</span>
                 </button>
@@ -175,6 +180,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
           <ul className="space-y-1 text-xs">{news.map((n) => <li key={n.id} className="text-ink-2"><span className="tabular text-ink-3">{formatDate(n.date)}</span> {n.headline}</li>)}</ul>
         </div>
       )}
+      <ConfirmAction pending={ask} onClose={() => setAsk(null)} />
     </div>
   );
 }

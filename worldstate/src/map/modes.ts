@@ -31,9 +31,20 @@ const SEQ = ["#17222d", "#1b3446", "#1f4a63", "#246382", "#2d7fa3", "#4aa0c4"];
 const STAB = ["#8c2a2f", "#a6503a", "#9c7a3c", "#5b7d58", "#3d7a64"];
 const BLOC_COLORS = ["#2f6fa8", "#a6463d", "#3d8a6a", "#9c7a3c", "#6b54b8", "#2f8c8c", "#a35a8c", "#7c8a3c"];
 
-export interface LegendItem { color: string; label: string; dashed?: boolean }
+export interface LegendItem { color: string; label: string; dashed?: boolean; hatch?: boolean }
 
 export function computeColors(w: WorldState, mode: MapMode, focus: string, perspective: "them" | "us"): { colors: Record<string, string>; legend: LegendItem[] } {
+  const r = baseColors(w, mode, focus, perspective);
+  // Ockupation: streckning i tre färger (se MapView).
+  const occ = Object.entries(w.occupied);
+  const extra: LegendItem[] = [];
+  if (occ.some(([, c]) => c === w.playerId)) extra.push({ color: "#3fb68b", label: "Held by us", hatch: true });
+  if (occ.some(([p]) => w.provinceOwner[p] === w.playerId)) extra.push({ color: "#e5484d", label: "Our land held by the enemy", hatch: true });
+  if (occ.some(([p, c]) => c !== w.playerId && w.provinceOwner[p] !== w.playerId)) extra.push({ color: "#8c96a2", label: "Occupied (other wars)", hatch: true });
+  return { colors: r.colors, legend: [...r.legend, ...extra] };
+}
+
+function baseColors(w: WorldState, mode: MapMode, focus: string, perspective: "them" | "us"): { colors: Record<string, string>; legend: LegendItem[] } {
   const colors: Record<string, string> = {};
   const alive = Object.values(w.countries).filter((c) => c.alive);
   switch (mode) {

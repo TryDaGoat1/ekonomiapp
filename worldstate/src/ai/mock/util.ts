@@ -24,3 +24,13 @@ export function needTarget(c: Ctx, what: string): R | null {
     narrative: last ? `Which country do you mean – ${nm(c, last)}, which we were just discussing?` : `Which country do you mean? Name it explicitly, for example "${what} with Norway".`,
     choices: last ? [{ label: `Yes, ${nm(c, last)}`, command: `${c.ctx.input.replace(/[.!?]+$/, "")} ${nm(c, last)}` }] : undefined });
 }
+
+/** Kostsamt beslut: visa följderna och be om bekräftelse innan det genomförs (samma siffror som motorn drar). */
+export function costly(c: Ctx, intent: string, terms: import("@/engine/costs").Terms, partial: Partial<R>): R {
+  if (terms.blocked) return base(c, intent, { ...partial, verdict: "rejected", feasibility: 0, narrative: terms.blocked, actions: [] });
+  const risks = terms.consequences.filter((x) => x.tone !== "info").map((x) => x.text);
+  if (!c.ctx.confirmed) return base(c, intent, { ...partial, verdict: "confirm", risks, actions: [],
+    narrative: `${terms.question} ${terms.warning ? terms.warning + " " : ""}${terms.consequences.filter((x) => x.tone === "info").map((x) => x.text).join(". ")}.`,
+    choices: [{ label: "Confirm", command: `/confirm ${c.ctx.input}` }] });
+  return base(c, intent, { ...partial, verdict: "executed", risks });
+}

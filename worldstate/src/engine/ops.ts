@@ -2,11 +2,13 @@
  * Spelarens (och AI:ns) operationer: spioneri, fredsförslag, arméorder och nya självständighetsrörelser.
  * Anropas från applyAction – all ändring av världen sker härifrån eller via andra motoråtgärder.
  */
-import { addNews, applyAll, type ApplyResult } from "./actions";
+import { addNews, applyAll, type ApplyResult, type EngineAction } from "./actions";
 import { addDays } from "./date";
 import { armyPower, createArmy, enemies, nextArmyName, orderMove, placeName, troopTarget } from "./armies";
 import { capitalProvince, PROVINCE, transferProvinces } from "./provinces";
 import { getRelation, isAtWar } from "./relations";
+import { mobilizeTerms, peaceTermsPenalty, recordUsage, recruitTerms, spyTerms, strikeTerms } from "./costs";
+import { BORDERS } from "./scenario";
 import { chance, nextRandom } from "./rng";
 import { endWar, sideOf, warScore } from "./war";
 import { allMovements, parentOf } from "./separatism";
@@ -30,10 +32,11 @@ export type SpyOp = keyof typeof SPY_OPS;
 export function spyOp(w: WorldState, from: CountryId, to: CountryId, op: SpyOp): ApplyResult {
   if (!alive(w, from) || !alive(w, to) || from === to) return { ok: false, error: "Invalid target" };
   const F = w.countries[from], T = w.countries[to];
-  const pSuccess = Math.max(0.12, Math.min(0.85, 0.5 + (F.stats.tech - T.stats.tech) / 150 - (op === "steal_tech" ? 0.12 : 0) - (T.stats.democracy < 30 ? 0.08 : 0)));
-  const ok = chance(w, pSuccess);
-  const exposed = chance(w, ok ? 0.2 : 0.55);
-  const acts: unknown[] = [{ type: "stat", country: from, stat: "budgetBalance", delta: -0.02 }];
+  const st = spyTerms(w, from, to);
+  const ok = chance(w, Math.max(0.05, st.success - (op === "steal_tech" ? 0.12 : 0)));
+  const exposed = chance(w, ok ? st.exposure : st.exposureIfFail);
+  recordUsage(w, from, "spy", to);
+  const acts: unknown[] = [{ type: "stat", country: from, stat: "budgetBalance", delta: -st.costPct }];
   let effect = "";
   if (ok) {
     switch (op) {
@@ -105,7 +108,9 @@ export function peaceAppraisal(w: WorldState, war: War, from: CountryId, terms: 
     case "demand": score = -enemyScore - 25 + exh / 2 + (capLost ? 25 : 0); reason = capLost ? "their capital has fallen" : enemyScore < -20 ? "their army is collapsing" : "they will not give up land while they can fight"; break;
     case "concede": score = 20 + enemyScore / 2 + exh / 4; reason = "they gain territory"; break;
   }
-  return { score: Math.round(score), reason };
+  const pen = peaceTermsPenalty(w, from, (sEnemy === 0 ? war.attackers : war.defenders)[0]);
+  if (pen.n) reason = `${reason}; repeated offers signal weakness`;
+  return { score: Math.round(score - pen.oddsPenalty), reason };
 }
 
 export function peaceOffer(w: WorldState, from: CountryId, to: CountryId, terms: PeaceTerms): ApplyResult {
@@ -114,8 +119,12 @@ export function peaceOffer(w: WorldState, from: CountryId, to: CountryId, terms:
   const sFrom = sideOf(war, from) as 0 | 1, sEnemy = (1 - sFrom) as 0 | 1;
   const primaryEnemy = (sEnemy === 0 ? war.attackers : war.defenders)[0];
   const ap = peaceAppraisal(w, war, from, terms);
+  const pen = peaceTermsPenalty(w, from, to);
+  recordUsage(w, from, "peace", to);
   if (ap.score + (nextRandom(w) - 0.5) * 10 < 0) {
-    applyAll(w, [{ type: "relation", from: to, to: from, delta: -1 }]);
+    // Avvisat: ser svagt ut.
+    war.exhaustion![sFrom] = Math.min(100, (war.exhaustion?.[sFrom] ?? 0) + pen.exhaustion);
+    applyAll(w, [{ type: "relation", from: to, to: from, delta: -1 }, ...(pen.credibility ? [{ type: "credibility", country: from, delta: -pen.credibility }] : [])]);
     return { ok: true, effect: `${nm(w, primaryEnemy)} rejected the offer (${PEACE_TERMS[terms].label.toLowerCase()}): ${ap.reason}` };
   }
   const mainFrom = (sFrom === 0 ? war.attackers : war.defenders)[0];
@@ -170,11 +179,18 @@ export function armyRecruit(w: WorldState, country: CountryId, sizeK?: number, a
   if (!c?.alive) return { ok: false, error: "Unknown country" };
   const loc = at && w.provinceOwner[at] === country && !w.occupied[at] ? at : capitalProvince(w, country);
   if (!loc || w.occupied[loc]) return { ok: false, error: "No free territory to raise an army" };
-  const size = Math.max(2, Math.min(sizeK ?? troopTarget(w, country) * 0.15, c.stats.population * 8));
+  const t = recruitTerms(w, country);
+  if (t.blocked) return { ok: false, error: t.blocked };
+  const size = Math.min(sizeK ?? t.size, t.size);
   const a = createArmy(w, country, size, loc);
-  a.experience = 0; a.morale = 55;
-  applyAll(w, [{ type: "stat", country, stat: "budgetBalance", delta: -Math.min(1.5, size / Math.max(50, c.stats.gdp) * 2) }, { type: "stat", country, stat: "approval", delta: isAtWar(w, country) ? 0 : -1 }]);
-  return { ok: true, effect: `${a.name} raised at ${placeName(loc)}: ${Math.round(size)}k recruits (low experience)` };
+  a.experience = 0; a.morale = 55; a.training = Math.max(10, (a.training ?? 50) - 15);
+  recordUsage(w, country, "recruit");
+  applyAll(w, [
+    { type: "stat", country, stat: "budgetBalance", delta: -t.costPct }, { type: "stat", country, stat: "debt", delta: t.costPct },
+    { type: "stat", country, stat: "gdpGrowth", delta: -t.growth }, { type: "stat", country, stat: "approval", delta: -t.approval },
+    { type: "stat", country, stat: "stability", delta: -t.stability }, { type: "stat", country, stat: "readiness", delta: -1 },
+  ]);
+  return { ok: true, effect: `${a.name} raised at ${placeName(loc)}: ${Math.round(size)}k untrained recruits. Cost ${Math.round(t.costPct * 10) / 10}% of GDP; approval −${Math.round(t.approval * 10) / 10}` };
 }
 
 export function armyMerge(w: WorldState, armyId: string, intoId: string): ApplyResult {
@@ -204,19 +220,52 @@ export function armyDisband(w: WorldState, armyId: string): ApplyResult {
   return { ok: true, effect: `${a.name} disbanded; ${Math.round(a.size)}k troops demobilized` };
 }
 
-/** Flyg- och robotanfall mot en fientlig armé eller provins. */
+/** Flyg- och robotanfall mot fiendens starkaste armé. Allt dyrare och allt mindre verkningsfullt vid upprepning. */
 export function airStrike(w: WorldState, from: CountryId, to: CountryId): ApplyResult {
   const war = enemies(w, from, to);
   if (!war) return { ok: false, error: `We are not at war with ${nm(w, to)}` };
-  const F = w.countries[from];
+  const t = strikeTerms(w, from, to);
+  recordUsage(w, from, "strike");
+  const sFrom = sideOf(war, from) as 0 | 1;
+  const acts: EngineAction[] = [
+    { type: "stat", country: from, stat: "budgetBalance", delta: -t.costPct },
+    { type: "stat", country: from, stat: "readiness", delta: -t.readiness },
+  ];
+  war.exhaustion![sFrom] = Math.min(100, (war.exhaustion?.[sFrom] ?? 0) + 0.4);
+  if (t.rally) war.exhaustion![(1 - sFrom) as 0 | 1] = Math.max(0, (war.exhaustion?.[1 - sFrom] ?? 0) - 1);
+  const notes: string[] = [];
+  if (chance(w, t.civilian)) {
+    acts.push({ type: "credibility", country: from, delta: -3 });
+    for (const id of Object.keys(w.countries)) if (id !== from && id !== to && w.countries[id].alive && getRelation(w, id, to) >= 60) acts.push({ type: "relation", from: id, to: from, delta: -3 });
+    addNews(w, { headline: `Civilian casualties reported after ${nm(w, from)} air strikes on ${nm(w, to)}`, body: `Strikes by ${nm(w, from)} hit residential areas in ${nm(w, to)}, according to local officials. Several governments condemned the attack.`, countries: [from, to], category: "conflict", importance: 2 });
+    notes.push("civilian casualties were reported – our credibility suffers");
+  }
+  applyAll(w, acts);
   const target = (w.armies ?? []).filter((a) => a.owner === to).sort((a, b) => armyPower(w, b) - armyPower(w, a))[0];
-  const hit = chance(w, 0.4 + F.stats.tech / 250);
-  applyAll(w, [{ type: "stat", country: from, stat: "budgetBalance", delta: -0.05 }]);
-  if (!hit || !target) return { ok: true, effect: `Air strikes on ${nm(w, to)} caused limited damage; air defenses were effective` };
-  const loss = 0.03 + nextRandom(w) * 0.05;
-  target.size *= 1 - loss; target.morale = Math.max(0, target.morale - 8);
+  const tail = notes.length ? `; ${notes.join("; ")}` : "";
+  if (!target || !chance(w, t.hit)) return { ok: true, effect: `Air strikes on ${nm(w, to)} caused limited damage; air defenses were effective${tail}` };
+  const loss = (0.03 + nextRandom(w) * 0.05) * t.damage;
+  target.size *= 1 - loss; target.morale = Math.max(0, target.morale - 8 * t.damage);
   war.casualties = (war.casualties ?? 0) + target.size * loss;
-  return { ok: true, effect: `Air strikes hit ${nm(w, to)}'s ${target.name} near ${placeName(target.location)}: about ${Math.round(target.size * loss * 10) / 10}k casualties` };
+  return { ok: true, effect: `Air strikes hit ${nm(w, to)}'s ${target.name} near ${placeName(target.location)}: about ${Math.round(target.size * loss * 10) / 10}k casualties${t.damage < 1 ? " (munitions are running low)" : ""}${tail}` };
+}
+
+/** Allmän mobilisering: stor effekt första gången, sedan allt mindre och allt dyrare. */
+export function mobilize(w: WorldState, country: CountryId): ApplyResult {
+  const c = w.countries[country];
+  if (!c?.alive) return { ok: false, error: "Unknown country" };
+  const t = mobilizeTerms(w, country);
+  recordUsage(w, country, "mobilize");
+  const acts: EngineAction[] = [
+    { type: "stat", country, stat: "readiness", delta: t.readiness }, { type: "stat", country, stat: "gdpGrowth", delta: -t.growth },
+    { type: "stat", country, stat: "budgetBalance", delta: -t.costPct },
+  ];
+  if (t.approval) acts.push({ type: "stat", country, stat: "approval", delta: -t.approval });
+  if (t.stability) acts.push({ type: "stat", country, stat: "stability", delta: -t.stability });
+  if (t.neighbors) for (const n of BORDERS[country] ?? []) if (w.countries[n]?.alive) acts.push({ type: "relation", from: n, to: country, delta: -t.neighbors });
+  applyAll(w, acts);
+  if (t.n === 0) addNews(w, { headline: `${c.name} orders general mobilization`, body: `${c.name} has called up its military reserves.`, countries: [country], category: "military", importance: 2 });
+  return { ok: true, effect: `Reserves called up: readiness +${t.readiness}, growth −${Math.round(t.growth * 10) / 10}${t.approval ? `, approval −${t.approval}` : ""}` };
 }
 
 // ---------- Nya självständighetsrörelser ----------

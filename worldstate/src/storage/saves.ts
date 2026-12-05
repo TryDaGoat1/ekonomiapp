@@ -67,6 +67,7 @@ export function migrate(w: WorldState): WorldState {
   for (const a of w.armies) seedHidden(w, a);
   w.garrisons ??= {};
   w.aidAsked ??= {};
+  w.usage ??= {};
   w.intel ??= {};
   w.customMovements ??= [];
   w.schemaVersion = SCHEMA_VERSION;

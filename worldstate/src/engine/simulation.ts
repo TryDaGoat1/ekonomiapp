@@ -49,9 +49,10 @@ export function advanceDay(w: WorldState): TickReport {
   const news = w.news.slice(0, idx < 0 ? w.news.length : idx);
   const threshold = w.settings.autoPauseImportance;
   const breaking = news.filter((n) => n.breaking);
-  const shouldPause =
-    dilemmas.length > 0 || (threshold > 0 && breaking.length > 0) ||
-    negotiations.some((n) => n.negotiation.proposer === w.playerId) ||
-    (threshold > 0 && news.some((n) => n.importance >= threshold || (n.countries.includes(w.playerId) && n.importance >= 2)));
-  return { news, negotiations, scheduled, dilemmas, breaking, shouldPause };
+  // Bara det som verkligen rör spelaren pausar: krig mot oss, vår huvudstad, kapitulation (stora nyheter med oss).
+  // Strider, beslut och förhandlingar pausar inte – spelaren pausar själv.
+  const ours = (n: { countries: string[] }) => n.countries.includes(w.playerId);
+  const alerts = threshold > 0 ? breaking.filter(ours) : [];
+  const shouldPause = alerts.length > 0 || (threshold === 2 && news.some((n) => n.importance >= 3 && ours(n) && n.category !== "conflict"));
+  return { news, negotiations, scheduled, dilemmas, breaking: alerts, shouldPause };
 }

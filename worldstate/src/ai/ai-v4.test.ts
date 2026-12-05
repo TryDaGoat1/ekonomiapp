@@ -39,7 +39,9 @@ describe("arméer via rådgivaren", () => {
     await runDecision(w, "Rename army 1 to Northern Shield");
     expect(w.armies.some((a) => a.owner === "SWE" && a.name === "Northern Shield")).toBe(true);
     const n = w.armies.filter((a) => a.owner === "SWE").length;
-    await runDecision(w, "Recruit a new army of 20000 troops");
+    const ask = await runDecision(w, "Recruit a new army of 20000 troops");
+    expect(adv(ask).meta?.verdict).toBe("confirm");
+    await runDecision(w, "/confirm Recruit a new army of 20000 troops");
     expect(w.armies.filter((a) => a.owner === "SWE").length).toBe(n + 1);
     await runDecision(w, "Split Northern Shield");
     expect(w.armies.filter((a) => a.owner === "SWE").length).toBe(n + 2);
@@ -96,7 +98,8 @@ describe("minne och sammanhang", () => {
 describe("nya order", () => {
   test("spioner", async () => {
     const w = createWorld("SWE", 2);
-    const r = await runDecision(w, "Send spies to sabotage Russia");
+    expect(adv(await runDecision(w, "Send spies to sabotage Russia")).meta?.verdict).toBe("confirm");
+    const r = await runDecision(w, "/confirm Send spies to sabotage Russia");
     expect(adv(r).meta?.effects?.join(" ")).toMatch(/Sabotage|failed/);
   });
 

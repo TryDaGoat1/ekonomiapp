@@ -5,7 +5,8 @@ import { capitalProvince, controllerOf, PROVINCE } from "@/engine/provinces";
 import { getRelation, isAtWar } from "@/engine/relations";
 import { sideOf } from "@/engine/war";
 import type { Army, WorldState } from "@/engine/types";
-import { base, has, list, needTarget, nm, type Ctx, type R } from "./util";
+import { recruitView, spyTerms, spyView, strikeTerms, strikeView } from "@/engine/costs";
+import { costly, base, has, list, needTarget, nm, type Ctx, type R } from "./util";
 
 const W = (c: Ctx) => c.w as WorldState;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -52,9 +53,8 @@ export function armyOrder(c: Ctx): R | null {
     let size = m ? parseFloat(m[1].replace(/[\s,]/g, "")) : undefined;
     if (size && !m![2] && size >= 1000) size /= 1000;
     const place = findPlace(W(c), raw);
-    return base(c, "army_recruit", { verdict: "executed", feasibility: 90, interpretation: `Raise a new army${size ? ` of ${Math.round(size)}k` : ""}.`,
+    return costly(c, "army_recruit", recruitView(W(c), c.p.id), { feasibility: 90, interpretation: `Raise a new army${size ? ` of ${Math.round(size)}k` : ""}.`,
       narrative: `Conscription offices are open. New units have little experience at first and gain it in the field.`,
-      risks: isAtWar(W(c), c.p.id) ? [] : ["Unpopular in peacetime"],
       actions: [{ type: "army_recruit", country: c.p.id, ...(size ? { size } : {}), ...(place && W(c).provinceOwner[place] === c.p.id ? { at: place } : {}) }] });
   }
   if (!mine.length) return null;
@@ -150,9 +150,9 @@ export function spy(c: Ctx): R {
   const miss = needTarget(c, "run a covert operation against"); if (miss) return miss;
   const t = c.t[0];
   const op = SPY_WORDS.find(([re]) => re.test(c.low))?.[1] ?? "intel";
-  const chanceOk = Math.round(Math.max(12, Math.min(85, 50 + (c.p.stats.tech - t.stats.tech) / 1.5 - (op === "steal_tech" ? 12 : 0))));
-  return base(c, "spy", {
-    verdict: "executed", feasibility: chanceOk, interpretation: `${SPY_OPS[op].label} against ${t.name}.`,
+  const chanceOk = Math.round(spyTerms(W(c), c.p.id, t.id).success * 100 - (op === "steal_tech" ? 12 : 0));
+  return costly(c, "spy", spyView(W(c), c.p.id, t.id, SPY_OPS[op].label), {
+    feasibility: chanceOk, interpretation: `${SPY_OPS[op].label} against ${t.name}.`,
     narrative: `Our intelligence service has been tasked: ${SPY_OPS[op].desc.toLowerCase()}. Estimated chance of success ${chanceOk}%.`,
     risks: [`If exposed, relations with ${t.name} will suffer`],
     actions: [{ type: "spy_op", from: c.p.id, to: t.id, op }],
@@ -167,8 +167,8 @@ export function airStrike(c: Ctx): R {
   const t = c.t[0];
   if (!enemies(W(c), c.p.id, t.id)) return base(c, "strike", { verdict: "confirm", feasibility: 0, interpretation: `Air strikes on ${t.name}.`,
     narrative: `We are not at war with ${t.name}. Bombing them would be an act of war.`, choices: [{ label: `Declare war on ${t.name}`, command: `/confirm Declare war on ${t.name}` }] });
-  return base(c, "strike", { verdict: "executed", feasibility: Math.round(40 + c.p.stats.tech / 2.5), interpretation: `Air and missile strikes on ${t.name}'s forces.`,
-    narrative: `Our air force is striking ${t.name}'s largest formation.`, risks: ["Losses to air defenses", "Escalation"], actions: [{ type: "air_strike", from: c.p.id, to: t.id }] });
+  return costly(c, "strike", strikeView(W(c), c.p.id, t.id), { feasibility: Math.round(strikeTerms(W(c), c.p.id, t.id).hit * 100), interpretation: `Air and missile strikes on ${t.name}'s forces.`,
+    narrative: `Our air force is striking ${t.name}'s largest formation.`, actions: [{ type: "air_strike", from: c.p.id, to: t.id }] });
 }
 
 // ---------- Fredsvillkor ----------

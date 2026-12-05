@@ -12,14 +12,15 @@ export default function DilemmaModal() {
   if (!w || !d || g.breaking.length) return null;
   const choose = async (i: number) => { g.showDilemma(null); await g.send(`/choose ${d.id} ${i}`); };
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-black/55 p-4" data-testid="dilemma">
-      <div className="fade-in w-full max-w-lg overflow-hidden rounded-md border border-line-strong bg-panel shadow-overlay" role="dialog" aria-label={d.title}>
+    // Ingen bakgrund och ingen paus: tiden går vidare medan spelaren funderar.
+    <div className="pointer-events-none fixed inset-x-3 bottom-20 z-30 flex justify-end sm:inset-x-auto sm:right-4 sm:bottom-4" data-testid="dilemma">
+      <div className="fade-in pointer-events-auto w-full max-w-md overflow-hidden rounded-md border border-line-strong bg-panel shadow-overlay" role="dialog" aria-label={d.title}>
         <div className="flex items-center justify-between border-b border-line px-4 py-2">
           <span className="label !text-warn">{t("dilemma.label")}</span>
           <span className="tabular text-xs text-ink-3">{t("dilemma.deadline")} {formatDate(d.expires)}</span>
         </div>
-        <div className="space-y-3 p-4">
-          <h2 className="text-lg leading-snug font-semibold text-ink">{d.title}</h2>
+        <div className="scroll-thin max-h-[45vh] space-y-3 overflow-y-auto p-4">
+          <h2 className="text-base leading-snug font-semibold text-ink">{d.title}</h2>
           <p className="text-sm leading-relaxed text-ink-2">{d.text}</p>
           <div className="space-y-2 pt-1">
             {d.options.map((o, i) => (

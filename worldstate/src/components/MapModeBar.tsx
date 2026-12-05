@@ -41,7 +41,7 @@ export default function MapModeBar({ legend }: { legend: LegendItem[] }) {
               </div>
             )}
             {legend.map((l) => (
-              <div key={l.label} className="flex items-center gap-2"><span className="h-2.5 w-3.5 shrink-0 rounded-[2px]" style={{ background: l.color }} /><span className="text-ink-2">{l.label}</span></div>
+              <div key={l.label} className="flex items-center gap-2"><span className="h-2.5 w-3.5 shrink-0 rounded-[2px]" style={{ background: l.hatch ? `repeating-linear-gradient(45deg, ${l.color} 0 2px, transparent 2px 5px)` : l.color }} /><span className="text-ink-2">{l.label}</span></div>
             ))}
           </div>
         )}

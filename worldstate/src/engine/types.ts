@@ -269,6 +269,8 @@ export interface WorldState {
   garrisons?: Record<string, number>;
   /** Senaste hjälpförfrågningar ("A>B" hjälp, "A?B" arméinsyn) → datum då man kan fråga igen utan avdrag. */
   aidAsked?: Record<string, ISODate>;
+  /** Senaste militära beslut per "land:typ[:mål]" (för stigande kostnader, se costs.ts). */
+  usage?: Record<string, ISODate[]>;
   /** Underrättelser: "A>B" → datum då A:s kunskap om B:s arméer upphör. */
   intel?: Record<string, ISODate>;
   /** Självständighetsrörelser som uppstått under spelet (utöver de fördefinierade). */

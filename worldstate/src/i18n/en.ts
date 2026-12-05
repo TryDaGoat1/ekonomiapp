@@ -72,10 +72,10 @@ export const en = {
   "map.mode": "Map mode",
   "map.perspective.them": "Their view",
   "map.perspective.us": "Focus view",
-  "settings.autoPause": "Auto-pause on events",
+  "settings.autoPause": "Auto-pause",
   "settings.autoPause.off": "Off",
-  "settings.autoPause.major": "Major world events",
-  "settings.autoPause.important": "Important events",
+  "settings.autoPause.major": "Only critical events for us (war declared, capital falls)",
+  "settings.autoPause.important": "Critical and major events involving us",
   "settings.language": "Language",
 } as const;
 export type MessageKey = keyof typeof en;

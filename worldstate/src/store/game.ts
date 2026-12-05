@@ -150,7 +150,7 @@ export const useGame = create<GameStore>((set, get) => ({
     }
     if (notes.length) w.chat.push(...notes);
     const pause = report.shouldPause;
-    const showBreaking = w.settings.autoPauseImportance > 0 ? report.breaking.slice(0, 3) : [];
+    const showBreaking = report.breaking.slice(0, 3);
     set({ rev: get().rev + 1, paused: pause ? true : get().paused, unread: get().unread + notes.length,
       breaking: [...get().breaking, ...showBreaking].slice(0, 5),
       dilemmaId: report.dilemmas[0]?.id ?? get().dilemmaId });

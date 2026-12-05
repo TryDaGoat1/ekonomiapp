@@ -54,13 +54,13 @@ function labelData(w: WorldState) {
   return { type: "FeatureCollection" as const, features };
 }
 
-/** Diagonal streckning för ockuperade provinser. */
-function hatch(): { width: number; height: number; data: Uint8Array } {
+/** Diagonal streckning för ockuperade provinser (röd: vår mark i fiendehand, grön: vi håller, grå: övriga). */
+function hatch(rgb: [number, number, number]): { width: number; height: number; data: Uint8Array } {
   const n = 8, data = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const on = (x + y) % n < 2;
     const i = (y * n + x) * 4;
-    data.set(on ? [214, 74, 74, 220] : [0, 0, 0, 0], i);
+    data.set(on ? [...rgb, 220] : [0, 0, 0, 0], i);
   }
   return { width: n, height: n, data };
 }
@@ -126,6 +126,8 @@ export default function MapView(p: MapViewProps) {
             { id: "ocean", type: "background", paint: { "background-color": MAP.ocean } },
             { id: "land", type: "fill", source: "provinces", paint: { "fill-color": ["coalesce", ["feature-state", "c"], MAP.unowned] as never } },
             { id: "occupied", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch", "fill-opacity": st("occ", 0.85, 0) as never } },
+            { id: "occupied-own", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch-own", "fill-opacity": st("occo", 0.9, 0) as never } },
+            { id: "occupied-other", type: "fill", source: "provinces", paint: { "fill-pattern": "hatch-other", "fill-opacity": st("occx", 0.7, 0) as never } },
             { id: "hover", type: "fill", source: "provinces", paint: { "fill-color": "#ffffff", "fill-opacity": st("hov", 0.1, 0) as never } },
             { id: "province-lines", type: "line", source: "borders", filter: ["!=", ["get", "b"], "~"], paint: {
               "line-color": "#0e1822", "line-width": 0.6,
@@ -150,7 +152,9 @@ export default function MapView(p: MapViewProps) {
           ],
         },
       });
-      map.addImage("hatch", hatch());
+      map.addImage("hatch", hatch([229, 72, 77]));
+      map.addImage("hatch-own", hatch([63, 182, 139]));
+      map.addImage("hatch-other", hatch([140, 150, 162]));
       map.touchZoomRotate.disableRotation();
       mapRef.current = map;
       map.on("load", () => { if (!cancelled) setReady(true); });
@@ -204,10 +208,12 @@ export default function MapView(p: MapViewProps) {
       const ctrl = w.occupied[pid];
       const colorOf = p.mode === "conflicts" && ctrl ? ctrl : owner;
       const c = (colorOf && colors[colorOf]) || MAP.unowned;
-      const key = `${c}|${ctrl ? 1 : 0}|${owner && owner === hoverOwner ? 1 : 0}`;
+      // Vem håller marken? Vi (grönt), fienden på vår mark (rött), andras ockupationer (grått).
+      const kind = !ctrl ? 0 : ctrl === w.playerId ? 2 : owner === w.playerId ? 1 : 3;
+      const key = `${c}|${kind}|${owner && owner === hoverOwner ? 1 : 0}`;
       if (provCache.current.get(pid) === key) continue;
       provCache.current.set(pid, key);
-      map.setFeatureState({ source: "provinces", id: pid }, { c, occ: ctrl ? 1 : 0, hov: owner && owner === hoverOwner ? 1 : 0 });
+      map.setFeatureState({ source: "provinces", id: pid }, { c, occ: kind === 1 ? 1 : 0, occo: kind === 2 ? 1 : 0, occx: kind === 3 ? 1 : 0, hov: owner && owner === hoverOwner ? 1 : 0 });
     }
     // Gränssegment: nationsgräns, front och konturer för spelare, markerat land och höjdpunkter.
     const ownSig = Object.values(w.provinceOwner).join();

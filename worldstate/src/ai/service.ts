@@ -69,7 +69,7 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
     const ownArmy = (id: unknown) => w.armies.some((x) => x.id === id && x.owner === p);
     const ok = (a: Record<string, unknown>) =>
       (["spy_op", "air_strike", "peace_offer", "request_aid", "request_intel"].includes(String(a.type)) && a.from === p) ||
-      (a.type === "army_recruit" && a.country === p) ||
+      ((a.type === "army_recruit" || a.type === "mobilize") && a.country === p) ||
       (["army_move", "army_order", "army_split", "army_disband"].includes(String(a.type)) && ownArmy(a.army)) ||
       (a.type === "army_merge" && ownArmy(a.army) && ownArmy(a.into)) ||
       (a.type === "war_stance" && a.country === p) || (a.type === "alliance_vote" && a.proposer === p);

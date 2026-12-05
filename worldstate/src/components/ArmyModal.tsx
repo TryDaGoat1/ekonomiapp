@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { armyDays, armyPower, enemies, frontProvinces, isIntel, placeName } from "@/engine/armies";
 import { battlesFor, supplyOf } from "@/engine/combat";
+import { spyView, strikeView, type Terms } from "@/engine/costs";
+import ConfirmAction, { type PendingAction } from "./ConfirmAction";
 import { formatDate } from "@/engine/date";
 import { capitalProvince, PROVINCE } from "@/engine/provinces";
 import type { Army } from "@/engine/types";
@@ -17,6 +19,7 @@ export default function ArmyModal() {
   const w = g.world;
   const a = w?.armies.find((x) => x.id === g.armyId);
   const [name, setName] = useState<string | null>(null);
+  const [ask, setAsk] = useState<PendingAction | null>(null);
   if (!w || !a) return null;
   const c = w.countries[a.owner];
   const own = a.owner === w.playerId;
@@ -33,6 +36,7 @@ export default function ArmyModal() {
   const fight = a.battle ? battlesFor(w, a.owner).find((b) => b.pid === a.battle!.pid) : undefined;
   const outlook = fight ? (fight.attackers.includes(a) ? fight.odds : 1 - fight.odds) : null;
   const fatigue = a.fatigue ?? 0, supply = supplyOf(w, a);
+  const confirm = (terms: Terms, label: string, action: Record<string, unknown>, button: string) => setAsk({ terms, confirm: button, run: () => act(label, action) });
   const approx = (v: number) => (v >= 100 ? Math.round(v / 50) * 50 : v >= 20 ? Math.round(v / 10) * 10 : Math.round(v));
 
   return (
@@ -103,18 +107,19 @@ export default function ArmyModal() {
             <div className="flex flex-wrap gap-1.5 border-t border-line pt-3">
               {a.size >= 4 && <Button className="!py-1 text-xs" onClick={() => act(`Split ${a.name}`, { type: "army_split", army: a.id })}>Split in two</Button>}
               {nearby.map((b) => <Button key={b.id} className="!py-1 text-xs" onClick={() => act(`Merge ${a.name} into ${b.name}`, { type: "army_merge", army: a.id, into: b.id })}>Merge into {b.name}</Button>)}
-              <Button variant="ghost" className="!py-1 text-xs !text-danger" onClick={() => { if (confirm(`Disband ${a.name}?`)) { act(`Disband ${a.name}`, { type: "army_disband", army: a.id }); close(); } }}>Disband</Button>
+              <Button variant="ghost" className="!py-1 text-xs !text-danger" onClick={() => { if (window.confirm(`Disband ${a.name}?`)) { act(`Disband ${a.name}`, { type: "army_disband", army: a.id }); close(); } }}>Disband</Button>
             </div>
           </>
         )}
         {enemy && (
           <div className="flex flex-wrap gap-1.5 border-t border-line pt-3">
-            <Button className="!py-1 text-xs" onClick={() => act(`Air strikes on ${c?.name}`, { type: "air_strike", from: w.playerId, to: a.owner })}>Air strike</Button>
-            <Button className="!py-1 text-xs" onClick={() => act(`Sabotage ${c?.name}'s army`, { type: "spy_op", from: w.playerId, to: a.owner, op: "sabotage" })}>Sabotage</Button>
-            {!known && <Button className="!py-1 text-xs" onClick={() => act(`Gather intelligence on ${c?.name}`, { type: "spy_op", from: w.playerId, to: a.owner, op: "intel" })}>Gather intelligence</Button>}
+            <Button className="!py-1 text-xs" onClick={() => confirm(strikeView(w, w.playerId, a.owner), `Air strikes on ${c?.name}`, { type: "air_strike", from: w.playerId, to: a.owner }, "Launch strikes")}>Air strike</Button>
+            <Button className="!py-1 text-xs" onClick={() => confirm(spyView(w, w.playerId, a.owner, "Sabotage"), `Sabotage ${c?.name}'s army`, { type: "spy_op", from: w.playerId, to: a.owner, op: "sabotage" }, "Order sabotage")}>Sabotage</Button>
+            {!known && <Button className="!py-1 text-xs" onClick={() => confirm(spyView(w, w.playerId, a.owner, "Gather intelligence"), `Gather intelligence on ${c?.name}`, { type: "spy_op", from: w.playerId, to: a.owner, op: "intel" }, "Send spies")}>Gather intelligence</Button>}
           </div>
         )}
       </div>
+      <ConfirmAction pending={ask} onClose={() => setAsk(null)} />
     </Modal>
   );
 }

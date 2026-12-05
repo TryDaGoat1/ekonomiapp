@@ -1,5 +1,12 @@
 # Status
 
+## Testat och fungerar (0.6)
+- 84 enhetstester gröna (nytt: högst två arméer per år med stigande kostnad, flyganfall blir sämre och dyrare efter
+  fem, mobilisering ger mindre andra gången, upprepade fredsbud sänker oddsen, rådgivaren kräver bekräftelse,
+  strider pausar inte spelet).
+- Webbläsartest 1280 px och 390 px: bekräftelserutor för ny armé och flyganfall, Avbryt ändrar ingenting.
+- Manuellt: tre månaders krig som Ukraina utan en enda automatisk paus; grön och röd streckning med förklaring.
+
 ## Testat och fungerar (0.5)
 - 79 enhetstester gröna (nytt: dolda stridsvärden, befrielse av ockuperad provins genom att gå dit – slaget pågår i
   flera dagar tills en sida bryts, misslyckat anfall stoppas, väg genom fiendehållen mark, vapenhjälp och avslag,

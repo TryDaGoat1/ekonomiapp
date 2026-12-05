@@ -39,6 +39,12 @@ försörjning; utbildning, utrustning och befäl är dolda och bygger på landet
 Ockuperad mark tas tillbaka genom att gå dit. Arméer under generalstab sköts automatiskt. Kartan visar bara egna
 arméer, främmande trupper på egen mark och länder man har insyn i (delad av en nära vän eller via spioner).
 
+## Kostnader och konsekvenser
+Militära beslut kostar på riktigt och blir dyrare vid upprepning (`src/engine/costs.ts`). Bekräftelserutan visar
+exakt de följder motorn sedan drar. Högst två nya arméer per år; flyganfall tappar verkan efter fem på 30 dagar;
+spionage mot samma land avslöjas lättare; mobilisering och fredsbud ger mindre för varje gång. Spelet pausar bara
+när något avgörande händer oss.
+
 ## Provinser och krig
 Världen består av ~3 150 provinser. Varje provins har en legal ägare och kan ockuperas. I krig erövrar sidorna
 provinser längs fronten (eller via landstigning inom räckhåll). Takten beror på styrkeförhållande (militär förmåga,

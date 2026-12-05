@@ -96,6 +96,19 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   if (vp.name === "mobile") await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: /Advisor/ }).click();
   await panel.getByRole("tab", { name: /^War/ }).click();
   await page.screenshot({ path: `${SHOTS}/${vp.name}-11-war-tab.png` });
+  {
+    // Kostsamma beslut kräver bekräftelse med följder; Avbryt gör ingenting.
+    const armies0 = await panel.getByTestId("war-army").count();
+    await panel.getByRole("button", { name: /^Raise new army/ }).click();
+    ok(await page.getByTestId("confirm-action").count() === 1 && /GDP/.test(await page.getByTestId("confirm-action").textContent()), `${vp.name}: raising an army asks for confirmation with costs`);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${SHOTS}/${vp.name}-12-confirm.png` });
+    await page.getByTestId("confirm-action").getByRole("button", { name: "Cancel" }).click();
+    await panel.getByRole("button", { name: /^Air strike/ }).click();
+    ok(/Are you sure/.test(await page.getByTestId("confirm-action").textContent()), `${vp.name}: air strike asks "are you sure"`);
+    await page.getByTestId("confirm-action").getByRole("button", { name: "Cancel" }).click();
+    ok(await panel.getByTestId("war-army").count() === armies0, `${vp.name}: cancel changes nothing`);
+  }
   await panel.getByRole("tab", { name: /Advisor/ }).click();
   ok(await page.getByTestId("army-marker").count() > 0, `${vp.name}: army markers on map`);
   if (vp.name === "mobile") await page.getByRole("button", { name: "Close panel" }).click();

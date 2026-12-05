@@ -63,7 +63,7 @@ describe("protester", () => {
     expect(applyAction(w, { type: "protest_respond", protest: pt!.id, response: "concede" }).ok).toBe(true);
     expect(activeProtests(w).some((x) => x.id === pt!.id)).toBe(false);
     let p2 = null;
-    for (let i = 0; i < 30 && !p2; i++) p2 = monthlyProtests(w);
+    for (let i = 0; i < 30 && !p2; i++) { w.date = addDays(w.date, 30); p2 = monthlyProtests(w); }
     const cred = w.countries.SWE.credibility, app = w.countries.SWE.stats.approval;
     applyAction(w, { type: "protest_respond", protest: p2!.id, response: "police" });
     expect(w.countries.SWE.credibility).toBeLessThan(cred);

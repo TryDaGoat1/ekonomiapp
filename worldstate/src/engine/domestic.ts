@@ -154,6 +154,7 @@ export function playerElectionChance(w: WorldState, id: CountryId): number | nul
 export type ProtestCause = "cuts" | "prices" | "war" | "jobs" | "corruption";
 export const CAUSE_LABEL: Record<ProtestCause, string> = { cuts: "spending cuts", prices: "rising prices", war: "the war", jobs: "job losses", corruption: "corruption" };
 export interface Protest { id: string; pid: string; cause: ProtestCause; size: number; started: ISODate; status: "active" | "ended"; spread?: boolean; outcome?: string }
+export const MAX_PROTESTS = 3;
 export type ProtestResponse = "talk" | "concede" | "police" | "ignore";
 
 export const activeProtests = (w: WorldState) => (w.protests ?? []).filter((p) => p.status === "active");
@@ -199,10 +200,12 @@ export function monthlyProtests(w: WorldState): Protest | null {
   const p = w.playerId;
   const acts: EngineAction[] = [];
   for (const x of activeProtests(w)) {
-    x.size = Math.min(100, x.size + 7 + (s.approval < 35 ? 6 : 0) - (s.approval > 60 ? 6 : 0) + (nextRandom(w) - 0.5) * 6);
+    // Efter ett halvår tröttnar rörelsen och krymper av sig själv.
+    const old = daysBetween(x.started, w.date) > 180;
+    x.size = Math.min(100, x.size + (old ? -12 : 7 + (s.approval < 35 ? 5 : 0) - (s.approval > 60 ? 6 : 0)) + (nextRandom(w) - 0.5) * 6);
     if (x.size < 10) { x.status = "ended"; x.outcome = "faded"; continue; }
-    if (x.size > 60) acts.push({ type: "stat", country: p, stat: "stability", delta: -2 }, { type: "stat", country: p, stat: "gdpGrowth", delta: -0.1 }, { type: "stat", country: p, stat: "approval", delta: -1 });
-    if (x.size >= 85 && !x.spread) {
+    if (x.size > 60) acts.push({ type: "stat", country: p, stat: "stability", delta: -1.5 }, { type: "stat", country: p, stat: "gdpGrowth", delta: -0.05 }, { type: "stat", country: p, stat: "approval", delta: -0.8 });
+    if (x.size >= 85 && !x.spread && activeProtests(w).length < MAX_PROTESTS) {
       x.spread = true;
       const next = PROVINCE[x.pid].n.find((n) => w.provinceOwner[n] === p && !activeProtests(w).some((y) => y.pid === n));
       if (next) { startProtest(w, next, x.cause, 35); addNews(w, { headline: `Protests over ${CAUSE_LABEL[x.cause]} spread to ${placeName(next)}`, body: "The movement is growing.", countries: [p], category: "politics", importance: 2 }); }
@@ -210,6 +213,7 @@ export function monthlyProtests(w: WorldState): Protest | null {
   }
   applyAll(w, acts);
   if (activeProtests(w).length >= 2) return null;
+  if ((w.protests ?? []).some((x) => daysBetween(x.started, w.date) < 60)) return null;
   const pr = 0.03 + Math.max(0, 45 - s.approval) * 0.008 + Math.max(0, s.inflation - 8) * 0.01 + Math.max(0, s.unemployment - 9) * 0.01 + (w.debtCrisis?.status === "active" ? 0.15 : 0) + exhaustion(w) / 400;
   if (!chance(w, Math.min(0.45, pr))) return null;
   const cities = playerCities(w, 6);

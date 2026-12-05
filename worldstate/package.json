@@ -1,6 +1,6 @@
 {
   "name": "worldstate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "WORLDSTATE \u2013 AI-driven geopolitical simulator",
   "scripts": {
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "data:build": "node scripts/build-data.mjs && node --max-old-space-size=6000 scripts/build-provinces.mjs",
+    "data:build": "node scripts/build-data.mjs && node --max-old-space-size=6000 scripts/build-provinces.mjs && node scripts/build-cities.mjs",
     "relations:report": "REPORT=1 vitest run scripts/relations-report.test.ts",
     "sim:report": "REPORT=1 vitest run scripts/sim-report.test.ts --silent=false",
     "e2e": "node scripts/e2e.mjs",

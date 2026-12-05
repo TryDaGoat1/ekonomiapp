@@ -10,30 +10,17 @@ import { BORDERS } from "@/engine/scenario";
 import { militaryStrength } from "@/engine/stats";
 import type { CountryState, Treaty, VoteKind, WorldState } from "@/engine/types";
 import type { DecisionContext } from "../context";
-import type { AIProvider, AITools, DecisionResponse } from "../types";
+import type { AIProvider, AITools } from "../types";
+import { base, has, list, needTarget, nm, pct, type Ctx, type R } from "./util";
 import { normalize } from "../normalize";
-import { SEPARATISTS } from "@/engine/provinces";
+import { buildContext } from "../context";
+import { lastWithTargets, mentions } from "../memory";
+import { airStrike, armyOrder as armyOrderIntent, peaceTerms, regionIndependence, spy, SPY_RE, STRIKE_RE } from "./military";
+import { findArmy } from "@/engine/armies";
+import { allMovements } from "@/engine/separatism";
 import { parentOf } from "@/engine/separatism";
 import { sideOf, sidePower, warScore } from "@/engine/war";
 import { playerAlliances, position, ruleFor, RULE_LABEL, VOTE_INFO } from "@/engine/alliances";
-
-type R = DecisionResponse;
-interface Ctx { ctx: DecisionContext; w: Readonly<WorldState>; low: string; p: CountryState; t: CountryState[]; num: number | null }
-
-const base = (c: Ctx, intent: string, partial: Partial<R>): R => ({
-  intent, interpretation: "", targets: c.t.map((x) => x.id), feasibility: 50, verdict: "executed",
-  narrative: "", risks: [], advisors: [], actions: [], ...partial,
-});
-const nm = (c: Ctx, id: string) => c.w.countries[id]?.name ?? id;
-const has = (c: Ctx, re: RegExp) => re.test(c.low);
-const pct = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 10) / 10}`;
-const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
-
-function needTarget(c: Ctx, what: string): R | null {
-  if (c.t.length) return null;
-  return base(c, "clarify", { verdict: "clarify", feasibility: 0, interpretation: `You want to ${what}, but no country was identified.`,
-    narrative: `Which country do you mean? Name it explicitly, for example "${what} with Norway".` });
-}
 
 const ALLY_REF = /\b(our|my|the) (alliance|pact|bloc|coalition|defen[cs]e (pact|alliance|union))\b|\balliance (page|tab|members|vote|votes|voting)\b|\bpropose (a )?vote\b|\bvote on\b/;
 const INTENTS: { re: RegExp; fn: (c: Ctx) => R }[] = [
@@ -47,7 +34,7 @@ const INTENTS: { re: RegExp; fn: (c: Ctx) => R }[] = [
   { re: /\b(peace|ceasefire|cease-fire|armistice|end the war|mediate|resolve the (conflict|war))\b/, fn: peace },
   { re: /\b(lift|remove|end|drop)\b.*\b(sanction|embargo)/, fn: (c) => sanctions(c, false) },
   { re: /\b(sanction|embargo)/, fn: (c) => sanctions(c, true) },
-  { re: /\b(leave|exit|withdraw from|quit|pull out of)\b/, fn: leaveTreaty },
+  { re: /\b(leave|exit|withdraw from|quit|pull out of)\b/, fn: (c) => leaveTreaty(c) },
   { re: /\b(join|apply (for|to)|membership|accede|accession)\b/, fn: joinTreaty },
   { re: /\b(annex)/, fn: annex },
   { re: /\b(union with|unite|unif|merge|federation|confederation|single state|new country|one country)\b/, fn: union },
@@ -74,12 +61,95 @@ export const mockProvider: AIProvider = {
     };
     if (/\b(our neighbou?rs|neighbou?ring countries|all neighbou?rs)\b/.test(c.low) && !c.t.length)
       c.t = (BORDERS[c.p.id] ?? []).filter((id) => w.countries[id]?.alive).map((id) => w.countries[id]);
-    const ally = allianceRouting(c);
-    if (ally) return ally;
-    for (const i of INTENTS) if (i.re.test(c.low)) return i.fn(c);
-    return fallback(c);
+    // Minne: "dem/them/det landet" → landet vi nyss pratade om.
+    if (!c.t.length && PRONOUN.test(c.low)) {
+      const last = lastWithTargets(ctx.memory);
+      if (last) c.t = last.targets.filter((id) => w.countries[id]?.alive).map((id) => w.countries[id]);
+    }
+    // Följdorder: "och Finland också", "samma för Norge", "gör det igen".
+    const follow = followUp(c);
+    if (follow) return this.decide(follow, tools);
+    return consistency(c, route(c));
   },
 };
+
+const PRONOUN = /\b(them|they|their|theirs|there|that country|this country|same country|those guys|the enemy)\b/;
+function route(c: Ctx): R {
+  const ally = allianceRouting(c);
+  if (ally) return ally;
+  if (wantsArmy(c)) { const r = armyOrderIntent(c); if (r) return r; }
+  if (STRIKE_RE.test(c.low)) return airStrike(c);
+  if (SPY_RE.test(c.low)) return spy(c);
+  for (const i of INTENTS) if (i.re.test(c.low)) return i.fn(c);
+  return fallback(c);
+}
+
+function wantsArmy(c: Ctx): boolean {
+  if (/\b(spending|budget)\b/.test(c.low)) return false;
+  if (findArmy(c.w as WorldState, c.p.id, c.ctx.input)) return true;
+  if (/\b(all|every|our) (of our )?arm(y|ies)\b|\ball (our )?(troops|forces)\b/.test(c.low)) return true;
+  if (/\b(recruit|raise|form|create|build|establish) (a )?(new )?(field )?army\b|\bnew army\b/.test(c.low)) return true;
+  if (/\b(where|status|list|show)\b.*\barm(y|ies)\b/.test(c.low)) return true;
+  return /\b(move|send|deploy|station|redeploy|position|march|transfer|relocate)\b.*\b(troops|arm(y|ies)|forces|divisions?)\b/.test(c.low);
+}
+
+/** Återanvänd förra ordern med nya länder, eller upprepa den. */
+function followUp(c: Ctx): DecisionContext | null {
+  const mem = c.ctx.memory;
+  const last = [...mem].reverse().find((m) => m.tone !== "neutral" || m.targets.length);
+  if (!last) return null;
+  const again = /^(do (it|that|this) again|again|repeat( that| it)?|same again|once more)\b/.test(c.low);
+  const more = /^(and|also|same (for|with)|what about|how about|plus)\b|\b(too|as well)\s*[.!]?$/.test(c.low) && c.t.length > 0 && !INTENTS.slice(0, -1).some((i) => i.re.test(c.low.replace(/^(and|also|plus)\s+/, "")));
+  if (!again && !more) return null;
+  let input = last.text;
+  if (more) {
+    const oldNames = last.targets.map((id) => c.w.countries[id]?.name).filter(Boolean) as string[];
+    const newNames = list(c.t.map((t) => t.name));
+    const found = oldNames.find((n) => input.toLowerCase().includes(n.toLowerCase()));
+    input = found ? input.replace(new RegExp(found.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), newNames) : `${input} ${newNames}`;
+  }
+  const next = buildContext(c.w as WorldState, input, c.ctx.confirmed);
+  next.memory = mem;
+  return next;
+}
+
+const FRIENDLY_INTENTS = new Set(["improve_relations", "alliance", "trade", "union", "alliance_create"]);
+const HOSTILE_INTENTS = new Set(["war", "sanctions", "worsen", "spy", "strike", "condemn"]);
+
+/** Stämmer ordern med det vi pratat om? Annars: fråga om det var en felskrivning. */
+function consistency(c: Ctx, r: R): R {
+  if (c.ctx.confirmed || r.verdict === "clarify" || r.verdict === "confirm" || r.verdict === "briefing" || r.verdict === "rejected") return r;
+  const w = c.w as WorldState;
+  for (const id of r.targets) {
+    const t = w.countries[id];
+    if (!t || id === c.p.id) continue;
+    const m = mentions(c.ctx.memory, id);
+    const atWar = isAtWar(w, c.p.id, id);
+    if (FRIENDLY_INTENTS.has(r.intent) && (atWar || (m.hostile >= 2 && m.lastTone === "hostile"))) {
+      const alt = similarCountries(c, id);
+      return base(c, "check", { verdict: "confirm", feasibility: r.feasibility, interpretation: `Check: ${r.interpretation}`,
+        narrative: `That surprises me. ${atWar ? `We are at war with ${t.name}` : `We have just been discussing action against ${t.name}`}${m.hostile ? ` (${m.hostile} of your recent orders)` : ""}, and now you want to ${r.interpretation.replace(/\.$/, "").replace(/^\w/, (x) => x.toLowerCase())}? Did you mean that, or was it a slip of the keyboard?`,
+        choices: [{ label: `Yes – ${r.interpretation.replace(/\.$/, "")}`, command: `/confirm ${c.ctx.input}` },
+          ...(atWar ? [{ label: `Peace options with ${t.name}`, command: `What peace terms could we offer ${t.name}?` }] : []),
+          ...alt.map((a) => ({ label: `I meant ${a}`, command: c.ctx.input.replace(new RegExp(t.name, "i"), a) })),
+          { label: "No, cancel", command: `Brief me on ${t.name}` }].slice(0, 4) });
+    }
+    if (HOSTILE_INTENTS.has(r.intent) && !atWar && (m.friendly >= 2 && m.lastTone === "friendly" || w.treaties.some((x) => x.active && x.members.includes(id) && x.members.includes(c.p.id) && x.obligations.includes("mutual_defense")))) {
+      const alt = similarCountries(c, id);
+      return base(c, "check", { verdict: "confirm", feasibility: r.feasibility, interpretation: `Check: ${r.interpretation}`,
+        narrative: `Are you sure? ${t.name} ${w.treaties.some((x) => x.active && x.members.includes(id) && x.members.includes(c.p.id)) ? "is one of our treaty partners" : "is a country we have been courting"}${m.friendly ? ` – your recent orders aimed to improve ties` : ""}. Did you mean to ${r.interpretation.replace(/\.$/, "").replace(/^\w/, (x) => x.toLowerCase())}?`,
+        choices: [{ label: "Yes, go ahead", command: `/confirm ${c.ctx.input}` }, ...alt.map((a) => ({ label: `I meant ${a}`, command: c.ctx.input.replace(new RegExp(t.name, "i"), a) })), { label: "No, cancel", command: `Brief me on ${t.name}` }].slice(0, 4) });
+    }
+  }
+  return r;
+}
+
+/** Länder vi pratat om som liknar det nämnda (felskrivning?). */
+function similarCountries(c: Ctx, id: string): string[] {
+  const out = new Set<string>();
+  for (const m of c.ctx.memory.slice(-8)) for (const x of m.targets) if (x !== id && c.w.countries[x]?.alive) out.add(c.w.countries[x].name);
+  return [...out].slice(0, 1);
+}
 
 function parseNum(s: string): number | null {
   const m = s.match(/(-?\d+(?:[.,]\d+)?)\s*(%|percent|pp|percentage)/i);
@@ -170,6 +240,8 @@ function war_(c: Ctx): R {
 }
 
 function peace(c: Ctx): R {
+  const terms = peaceTerms(c);
+  if (terms && (!/\b(talks|negotiat|mediat)/.test(c.low))) return terms;
   const { w, p } = c;
   const ownWar = w.wars.find((x) => [...x.attackers, ...x.defenders].includes(p.id) && (!c.t.length || c.t.some((t) => [...x.attackers, ...x.defenders].includes(t.id))));
   if (ownWar) {
@@ -281,7 +353,7 @@ function allianceRouting(c: Ctx): R | null {
   const kind = VOTE_WORDS.find(([re]) => re.test(c.low))?.[1];
   if (!ALLY_REF.test(c.low) && !kind) return null;
   if (/\b(create|form|found|establish|set up|start)\b.{0,25}\b(new|own)\b/.test(c.low) || allianceName(c.ctx.input).name && /\b(create|form|found|establish)\b/.test(c.low)) return allianceCreate(c);
-  if (/\b(leave|exit|withdraw from|quit)\b/.test(c.low) && named.length) return null;
+  if (/\b(leave|exit|withdraw from|quit)\b/.test(c.low)) return named.length ? null : playerAlliances(w as WorldState, p.id)[0] ? leaveTreaty(c, playerAlliances(w as WorldState, p.id)[0]) : null;
   const mine = playerAlliances(w as WorldState, p.id);
   const t = named[0] ?? mine[0];
   if (!t) return base(c, "alliance_info", { verdict: "briefing", feasibility: 0, open: "alliances", interpretation: "Alliance matters.",
@@ -370,9 +442,9 @@ function joinTreaty(c: Ctx): R {
   return negotiate(c, "join_treaty", parties, `${p.name} accession to ${t.short}`, `Apply for membership of ${t.name}. All ${parties.length} members must approve.`, { treatyId: t.id });
 }
 
-function leaveTreaty(c: Ctx): R {
+function leaveTreaty(c: Ctx, forced?: Treaty): R {
   const { w, p } = c;
-  const t = w.treaties.find((x) => c.ctx.treaties.some((y) => y.id === x.id) && x.members.includes(p.id));
+  const t = forced ?? w.treaties.find((x) => c.ctx.treaties.some((y) => y.id === x.id) && x.members.includes(p.id));
   if (!t) return base(c, "leave", { verdict: "clarify", feasibility: 0, interpretation: "Leave an organization.", narrative: `Name the organization. ${p.name} is a member of: ${treatiesOf(w, p.id).map((x) => x.short).join(", ") || "none"}.` });
   const notice = t.id === "eu" ? 730 : t.id === "nato" ? 365 : 180;
   const major = t.capTier >= 1 && t.members.length > 4;
@@ -747,11 +819,13 @@ function armSupport(c: Ctx): R {
 
 function independence(c: Ctx): R {
   const { w, p } = c;
-  const m = SEPARATISTS.find((s) => c.low.includes(s.name.toLowerCase().slice(0, 5)));
+  const m = allMovements(w as WorldState).find((s) => c.low.includes(s.name.toLowerCase().slice(0, 5)));
   if (!m) {
-    const own = SEPARATISTS.filter((s) => parentOf(w, s) === p.id && w.movements[s.id]?.status !== "independent");
+    const region = regionIndependence(c);
+    if (region) return region;
+    const own = allMovements(w as WorldState).filter((s) => parentOf(w, s) === p.id && w.movements[s.id]?.status !== "independent");
     return base(c, "independence", { verdict: "clarify", feasibility: 0, interpretation: "Act on an independence question.",
-      narrative: `Which region do you mean? Active movements: ${list(SEPARATISTS.filter((s) => w.movements[s.id]?.status !== "independent").map((s) => s.name))}.`,
+      narrative: `Which region do you mean? Active movements: ${list(allMovements(w as WorldState).filter((s) => w.movements[s.id]?.status !== "independent").map((s) => s.name))}.`,
       choices: own.slice(0, 2).map((s) => ({ label: `Grant ${s.name} a referendum`, command: `Allow an independence referendum in ${s.name}` })) });
   }
   const st = w.movements[m.id];

@@ -1,4 +1,5 @@
 "use client";
+import { isIntel, placeName } from "@/engine/armies";
 import { useState } from "react";
 import { t } from "@/i18n";
 import { formatDate } from "@/engine/date";
@@ -10,8 +11,8 @@ import { fmtStat, fmtUsdBn, govLabel } from "@/ui/format";
 import { Badge, Button, Flag, Meter, PanelHeader, Tabs, cx } from "@/ui/primitives";
 import { profileOf } from "./CountrySelect";
 import WarStatus from "./WarStatus";
-import { SEPARATISTS } from "@/engine/provinces";
-import { parentOf } from "@/engine/separatism";
+
+import { allMovements, parentOf } from "@/engine/separatism";
 
 type Tab = "overview" | "economy" | "politics" | "military" | "diplomacy";
 
@@ -65,10 +66,10 @@ export default function CountryPanel({ onCollapse, collapseIcon }: { onCollapse?
           </dl>
         )}
         {(tab === "economy" || tab === "politics" || tab === "military") && <StatList cat={tab} />}
-        {tab === "politics" && SEPARATISTS.some((m) => parentOf(w, m) === id && w.movements[m.id]?.status !== "independent") && (
+        {tab === "politics" && allMovements(w).some((m) => parentOf(w, m) === id && w.movements[m.id]?.status !== "independent") && (
           <div className="mt-3 space-y-2 border-t border-line pt-3">
             <div className="label">Independence movements</div>
-            {SEPARATISTS.filter((m) => parentOf(w, m) === id && w.movements[m.id]?.status !== "independent").map((m) => (
+            {allMovements(w).filter((m) => parentOf(w, m) === id && w.movements[m.id]?.status !== "independent").map((m) => (
               <div key={m.id} className="text-xs">
                 <div className="flex justify-between"><span className="text-ink-2">{m.name}</span><span className="tabular text-ink-3">{Math.round(w.movements[m.id].support)}% · {w.movements[m.id].status}</span></div>
                 <Meter value={w.movements[m.id].support} tone={w.movements[m.id].support > 50 ? "warn" : "accent"} />
@@ -82,6 +83,26 @@ export default function CountryPanel({ onCollapse, collapseIcon }: { onCollapse?
             <Row k="Strength index" v={String(militaryStrength(s, c.nuclear))} />
             <Row k="Defense alliances" v={treatiesOf(w, c.id).filter((x) => x.obligations.includes("mutual_defense")).map((x) => x.short).join(", ") || "None"} />
           </dl>
+        )}
+        {tab === "military" && (
+          <div className="mt-3 border-t border-line pt-3" data-testid="army-list">
+            <div className="label mb-1.5">Armies</div>
+            <ul className="space-y-1">
+              {w.armies.filter((a) => a.owner === c.id).map((a) => {
+                const known = c.id === w.playerId || isIntel(w, w.playerId, c.id);
+                return (
+                  <li key={a.id}>
+                    <button onClick={() => g.showArmy(a.id)} className="flex w-full items-center gap-2 rounded-sm px-1 py-1 text-left text-xs hover:bg-raised">
+                      <span className="font-medium text-ink">{a.name}</span>
+                      <span className="min-w-0 flex-1 truncate text-ink-3">{placeName(a.location)}{a.path?.length ? " (moving)" : ""}</span>
+                      <span className="tabular text-ink-2">{known ? `${Math.round(a.size)}k` : "?"}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {c.id === w.playerId && <p className="mt-1.5 text-[11px] text-ink-3">Click an army – or its flag on the map – to rename it or give orders. You can also tell the advisor, e.g. "Move Army 1 to the capital".</p>}
+          </div>
         )}
         {tab === "diplomacy" && <Diplomacy />}
         <p className="mt-4 text-[11px] leading-relaxed text-ink-3">Values are estimates for gameplay, not official statistics.</p>

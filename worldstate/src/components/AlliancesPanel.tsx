@@ -30,6 +30,9 @@ export default function AlliancesPanel() {
         <div className="border-b border-line px-3 py-2 text-xs text-ink-2">
           <span className="text-ink-3">{lastAdvisor.meta?.speaker ?? "Advisor"}: </span>{lastAdvisor.text.slice(0, 220)}{lastAdvisor.text.length > 220 ? "…" : ""}
           <button className="ml-1 text-accent hover:underline" onClick={() => g.setAdvisorTab("chat")}>Open chat</button>
+          {!!lastAdvisor.meta?.choices?.length && lastAdvisor.meta.verdict === "confirm" && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">{lastAdvisor.meta.choices.map((c) => <Button key={c.command} className="!px-2 !py-0.5 text-xs" onClick={() => void g.send(c.command)}>{c.label}</Button>)}</div>
+          )}
         </div>
       )}
       {invites.map((d) => (
@@ -110,6 +113,12 @@ function AllianceDetail({ w, t }: { w: WorldState; t: Treaty }) {
           {open.map((v) => <VoteCard key={v.id} w={w} v={v} onVote={(c) => void send(`/vote ${v.id} ${c}`)} />)}
           {closed.map((v) => <VoteCard key={v.id} w={w} v={v} />)}
         </ul>
+      </div>
+      <div className="flex items-center justify-between gap-2 border-t border-line p-2.5 text-xs">
+        {w.scheduled.some((e) => e.status === "pending" && e.title.includes(`leaves ${t.short}`))
+          ? <span className="text-warn">Withdrawal from {t.short} pending: {formatDate(w.scheduled.find((e) => e.status === "pending" && e.title.includes(`leaves ${t.short}`))!.due)}</span>
+          : <><span className="text-ink-3">Membership is voluntary; leaving harms relations with the members.</span>
+            <Button variant="ghost" className="shrink-0 !py-1 text-xs !text-danger" onClick={() => void send(`Leave the ${t.name}`)}>Leave {t.short}</Button></>}
       </div>
     </div>
   );

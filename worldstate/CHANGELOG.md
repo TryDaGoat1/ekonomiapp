@@ -1,5 +1,21 @@
 # Ändringslogg
 
+## 0.4.0 – 2026-12-05
+- **Arméer**: alla länder har arméer ("Army 1, 2, 3 …") vid sina största städer, med landets flagga på kartan.
+  Klicka på en armé för statistik (trupper, moral, erfarenhet, strider), namnbyte och order: flytta genom att klicka
+  på kartan, till fronten, till huvudstaden, försvara/anfalla/hålla, generalstab, dela, slå ihop, upplösa, rekrytera.
+  Arméer strider om provinser, förlorar moral, gräver ned sig, retirerar och kan omringas. Marschvägar ritas på kartan.
+- **Krigsfliken** (syns bara i krig): krigsläge, utmattning, egna och fientliga arméer, strategi, flyganfall,
+  be alliansen om hjälp, spioner (underrättelser, sabotage, propaganda, oroligheter, cyberattack) och fredsförslag
+  (vit fred, vapenvila på nuvarande linjer, kräva land, erbjuda eftergifter) med bedömning av fiendens svar.
+- **Lämna allians**: knapp i alliansfliken och fritext ("Leave our alliance") med bekräftelse och uppsägningstid.
+- **Rådgivaren** minns samtalet: "dem/them" syftar på landet ni pratade om, "and Syria too" upprepar förra ordern,
+  och en order som strider mot samtalet (t.ex. bättre relationer med ett land ni krigar mot) ger en kontrollfråga om
+  felskrivning. Nya order: arméer ("move army 1 closer to the Russian border", "flytta armé 2 närmare ryska gränsen",
+  "rename army 1 to …"), spioner, flyganfall, fredsvillkor och stöd till självständighet för valfri region
+  ("Support independence for Texas", "eastern Ukraine").
+- Datorstyrda länder spionerar och gör cyberattacker mot varandra och mot spelaren; något fler krig.
+
 ## 0.3.0 – 2026-12-05
 - **Allianser får en egen flik** i rådgivarpanelen: medlemmar, omröstningar med röstknappar, medlemmarnas
   ståndpunkter med motivering, formulär för att föreslå omröstningar och för att grunda en egen allians

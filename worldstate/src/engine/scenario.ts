@@ -1,4 +1,5 @@
 /** Bygger startvärlden "World 2026" från genererad basdata och kurerade tabeller. */
+import { initArmies } from "./armies";
 import baseCountries from "@/data/generated/countries.json";
 import baseTerritories from "@/data/generated/territories.json";
 import * as C from "@/data/curated";
@@ -8,7 +9,7 @@ import { PROVINCES, initialProvinceOwners } from "./provinces";
 import { initialMovements } from "./separatism";
 import type { CountryState, Territory, WorldState } from "./types";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const SCENARIO = { id: "world-2026", name: "World 2026", startDate: "2026-01-01" };
 
 type Base = (typeof baseCountries)[number];
@@ -95,6 +96,7 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
     movements: initialMovements(),
     dilemmas: [],
     votes: [],
+    armies: [],
     relationIds: Object.keys(countries).sort(),
     relations: [],
     relationBaseline: [],
@@ -103,7 +105,7 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
       members: t.members.split(" ").filter((m) => m in countries), hub: t.hub,
       obligations: t.obligations, founded: t.founded, active: true,
     })),
-    wars: C.WARS.map((x) => ({ ...x, exhaustion: [52, 58] as [number, number] })),
+    wars: C.WARS.map((x) => ({ ...x, exhaustion: [44, 50] as [number, number] })),
     sanctions: [...new Set(C.SANCTIONS.map(([a, b]) => `${a}>${b}`))],
     negotiations: [],
     scheduled: [],
@@ -117,6 +119,7 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
   w.provinceOwner = initialProvinceOwners(w);
   w.occupied = initialOccupation();
   generateRelations(w, { borders: BORDERS });
+  initArmies(w);
   return w;
 }
 

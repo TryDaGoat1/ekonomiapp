@@ -8,6 +8,7 @@ import { Icon, IconButton, cx } from "@/ui/primitives";
 import AdvisorPanel from "./AdvisorPanel";
 import BreakingNews from "./BreakingNews";
 import DilemmaModal from "./DilemmaModal";
+import ArmyModal from "./ArmyModal";
 import CountryPanel from "./CountryPanel";
 import GameMenu from "./GameMenu";
 import MapModeBar from "./MapModeBar";
@@ -65,7 +66,8 @@ export default function GameScreen() {
           <div className="relative min-h-0 flex-1">
             <MapView world={w} rev={g.rev} mode={g.mapMode} focus={g.focus ?? w.playerId} perspective={g.perspective}
               selected={g.selected} highlight={g.highlight} onSelect={(id) => { g.select(id); if (id && g.mapMode === "diplomatic") g.setFocus(id); }}
-              flyTo={g.fly?.id} flyKey={g.fly?.n} onLegend={setLegend} />
+              flyTo={g.fly?.id} flyKey={g.fly?.n} onLegend={setLegend}
+              onArmy={g.showArmy} armyId={g.armyId} moveArmy={g.moveArmy} onProvincePick={g.pickProvince} />
             <MapModeBar legend={legend} />
           </div>
           {g.panels.bottom ? (
@@ -105,6 +107,7 @@ export default function GameScreen() {
       {g.newsDetail && <NewsDetail />}
       <BreakingNews />
       <DilemmaModal />
+      <ArmyModal />
       {g.menuOpen && <GameMenu />}
     </div>
   );

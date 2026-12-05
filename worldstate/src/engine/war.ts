@@ -3,6 +3,7 @@
  * Körs varje speldag. Styrkan bygger på militär förmåga, beredskap, hållning, allierade och
  * utländskt stöd. All slump via världens RNG.
  */
+import { armiesByProvince, armyPower } from "./armies";
 import { addNews } from "./actions";
 import { addDays, dayOfMonth, daysBetween } from "./date";
 import {
@@ -11,7 +12,7 @@ import {
 import { adjustBaseline, adjustMutual, getRelation, removeFromMatrix } from "./relations";
 import { chance, nextRandom } from "./rng";
 import { clampStat, militaryStrength } from "./stats";
-import type { CountryId, War, WorldState } from "./types";
+import type { Army, CountryId, War, WorldState } from "./types";
 
 const nm = (w: WorldState, id: string) => w.countries[id]?.name ?? id;
 export const sides = (war: War): [CountryId[], CountryId[]] => [war.attackers, war.defenders];
@@ -71,9 +72,12 @@ export function warScore(w: WorldState, war: War): number {
 
 /** Provinser som sidan kan anfalla: landfront först, annars kustinvasion. */
 interface Target { pid: string; from: CountryId; weight: number; naval: boolean; liberation: boolean; nuclear: boolean }
-function targets(w: WorldState, war: War, side: 0 | 1): Target[] {
+function targets(w: WorldState, war: War, side: 0 | 1, byProv: Record<string, Army[]>): Target[] {
   const mine = new Set(sides(war)[side]), theirs = new Set(sides(war)[1 - side]);
   const out: Target[] = [];
+  // Arméer: egna arméer vid fronten ökar chansen, fientliga i eller nära provinsen minskar den.
+  const near = (pid: string, set: Set<string>) => [pid, ...PROVINCE[pid].n].reduce((s, p) => s + (byProv[p] ?? []).filter((a) => set.has(a.owner)).reduce((t, a) => t + armyPower(w, a) * (p === pid ? 1 : 0.4), 0), 0);
+  const armyFactor = (pid: string) => (1 + near(pid, mine) / 40) / (1 + near(pid, theirs) / 40);
   for (const pid in w.provinceOwner) {
     const ctrl = controllerOf(w, pid);
     if (!ctrl || !theirs.has(ctrl)) continue;
@@ -83,7 +87,7 @@ function targets(w: WorldState, war: War, side: 0 | 1): Target[] {
     const owner = w.provinceOwner[pid]!;
     const liberation = mine.has(owner);
     const isCap = capitalProvince(w, owner) === pid;
-    out.push({ pid, from: controllerOf(w, front)!, weight: (liberation ? 3 : 1) * (isCap ? 1.4 : 1) * info.w ** 0.3, naval: false, liberation, nuclear: !!w.countries[owner]?.nuclear });
+    out.push({ pid, from: controllerOf(w, front)!, weight: (liberation ? 3 : 1) * (isCap ? 1.4 : 1) * info.w ** 0.3 * armyFactor(pid), naval: false, liberation, nuclear: !!w.countries[owner]?.nuclear });
   }
   if (out.length) return out;
   // Kustinvasion: närmaste fientliga kustprovinser inom räckhåll från egna kustprovinser.
@@ -106,6 +110,7 @@ function pickWeighted<T extends { weight: number }>(w: WorldState, list: T[]): T
 
 /** Daglig krigsrunda för alla krig. */
 export function processWars(w: WorldState) {
+  const byProv = armiesByProvince(w);
   for (const war of [...w.wars]) {
     if (!w.wars.includes(war)) continue;
     ensure(war);
@@ -117,12 +122,12 @@ export function processWars(w: WorldState) {
       const ratio = pw[side] / Math.max(1, pw[1 - side]);
       const p = 0.014 * Math.max(0.15, Math.min(4, ratio)) * stance * enemyStance * (war.intensity / 60);
       if (!chance(w, Math.min(0.6, p))) continue;
-      const list = targets(w, war, side);
+      const list = targets(w, war, side, byProv);
       if (!list.length) continue;
       const t = pickWeighted(w, list);
       if (t.naval && !chance(w, 0.3)) continue;
       if (!t.liberation && !chance(w, t.nuclear ? 0.2 : 0.6)) continue;
-      capture(w, war, side, t.pid, t.from, t.naval);
+      captureProvince(w, war, side, t.pid, t.from, t.naval);
       if (!w.wars.includes(war)) break;
     }
     if (!w.wars.includes(war)) continue;
@@ -140,7 +145,7 @@ export function processWars(w: WorldState) {
   }
 }
 
-function capture(w: WorldState, war: War, side: 0 | 1, pid: string, by: CountryId, naval: boolean) {
+export function captureProvince(w: WorldState, war: War, side: 0 | 1, pid: string, by: CountryId, naval: boolean) {
   const owner = w.provinceOwner[pid]!;
   const prevCtrl = controllerOf(w, pid)!;
   const mine = sides(war)[side];
@@ -222,7 +227,7 @@ function monthlyWarEffects(w: WorldState, war: War) {
   }
   // Utmattade datorstyrda krig kan sluta i vapenstillestånd längs fronten.
   const involvesPlayer = [...war.attackers, ...war.defenders].includes(w.playerId);
-  if (!involvesPlayer && Math.max(...war.exhaustion!) > 70 && chance(w, 0.25)) {
+  if (!involvesPlayer && Math.max(...war.exhaustion!) > 78 && chance(w, 0.2)) {
     const a = war.attackers[0], d = war.defenders[0];
     const r = endWar(w, war, null);
     addNews(w, { headline: `Ceasefire ends the ${war.name}`, body: `Exhausted after ${Math.round(months)} months of fighting, ${nm(w, a)} and ${nm(w, d)} agreed to a ceasefire.${r.annexed ? ` ${r.annexed} occupied province${r.annexed === 1 ? "" : "s"} remain under the control of ${r.winner === 0 ? nm(w, a) : nm(w, d)}.` : " Pre-war borders are restored."}`, countries: [a, d], category: "conflict", importance: 3, breaking: true, consequences: ["War over", r.annexed ? "Borders redrawn" : "Status quo restored"] });

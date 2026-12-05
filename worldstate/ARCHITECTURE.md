@@ -35,6 +35,10 @@ månatlig ekonomi/relationsdrift. All slump via seedad mulberry32 i `WorldState`
 - `engine/war.ts` daglig krigsrunda, kapitulation, fred (`endWar`), eliminering av stater.
 - `engine/separatism.ts` självständighetsrörelser och `declareIndependence` (nya länder läggs till i relationsmatrisen).
 - `engine/dilemmas.ts` beslutssituationer; valen är vanliga motoråtgärder (`/choose id n`).
+- `engine/armies.ts` arméer: placering vid städer, vägval (BFS över provinsgrannar), strid, reträtt, förstärkning, generalstab.
+- `engine/ops.ts` spioneri, fredsförslag, arméorder, flyganfall, nya självständighetsrörelser (`customMovements`).
+- `ai/memory.ts` samtalsminne (länder och ton i senaste meddelanden); `ai/mock/military.ts` militära order.
+  Gränssnittet skickar direkta order som `/act {json}` (bara spelarens egna, vitlistade åtgärder).
 - `engine/alliances.ts` omröstningar (`alliance_vote`, `vote_cast`, `processVotes`), AI-allianser, ultimatum, erbjudanden.
   Rådgivaren returnerar `open: "alliances"` för att byta flik; kommandon `/vote`, `/vote-propose`, `/alliance-create`.
 - `ai/normalize.ts` stavfelsrättning, svenska → engelska, vardagliga fraser → kanoniska order.

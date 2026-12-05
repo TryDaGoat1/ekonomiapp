@@ -6,6 +6,7 @@ import { getRelation, sharedTier, treatiesOf } from "@/engine/relations";
 import { gdpPerCapita, militaryStrength } from "@/engine/stats";
 import type { WorldState } from "@/engine/types";
 import { findCountries, findTreaties } from "./entities";
+import { buildMemory, type MemoryItem } from "./memory";
 
 export interface CountryBrief {
   id: string; name: string; government: string; gdpBn: number; gdpPerCapita: number; population: number;
@@ -21,6 +22,8 @@ export interface DecisionContext {
   targets: (CountryBrief & { relationTo: number; relationFrom: number; sharedTier: number })[];
   treaties: { id: string; name: string; type: string; members: number; playerIsMember: boolean }[];
   recentDecisions: string[];
+  /** Samtalsminne: senaste spelarmeddelanden med länder och ton. */
+  memory: MemoryItem[];
   summaries: string[];
 }
 
@@ -48,5 +51,6 @@ export function buildContext(w: WorldState, input: string, confirmed = false): D
     }),
     recentDecisions: w.decisions.slice(-8).map((d) => `${d.date}: ${d.summary} (${d.verdict})`),
     summaries: w.summaries.slice(-3),
+    memory: buildMemory(w),
   };
 }

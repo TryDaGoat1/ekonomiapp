@@ -31,6 +31,11 @@ egen krigsbörda – spelaren kan påverka genom att förbättra relationerna in
 Datorstyrda stater med en gemensam, starkare fiende bildar regionala allianser och kan bjuda in spelaren.
 Starka, odemokratiska stater ställer ultimatum mot fientliga grannar; vägran kan leda till krig.
 
+## Arméer
+Varje land har arméer vid sina största städer (flaggor på kartan). De flyttas provins för provins (2 dagar per steg,
+8 dagar över havet), anfaller fientliga provinser och strider mot garnison och fientliga arméer. Moral, erfarenhet,
+förskansning och försörjning påverkar utfallet. Arméer under generalstab sköts automatiskt.
+
 ## Provinser och krig
 Världen består av ~3 150 provinser. Varje provins har en legal ägare och kan ockuperas. I krig erövrar sidorna
 provinser längs fronten (eller via landstigning inom räckhåll). Takten beror på styrkeförhållande (militär förmåga,

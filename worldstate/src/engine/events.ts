@@ -55,8 +55,8 @@ export function dailyWorldEvents(w: WorldState): NewsItem[] {
   if (chance(w, 0.025)) protests(w);
   if (chance(w, 0.012)) techBreakthrough(w);
   if (chance(w, 0.004)) coup(w);
-  if (chance(w, 0.0015)) escalation(w);
-  if (chance(w, 0.0015)) opportunisticWar(w);
+  if (chance(w, 0.002)) escalation(w);
+  if (chance(w, 0.0025)) opportunisticWar(w);
   if (chance(w, 0.02)) warDevelopments(w);
   if (chance(w, 0.0012)) accession(w);
   if (chance(w, 0.003)) revolution(w);

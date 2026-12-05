@@ -76,6 +76,28 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   await panel.getByLabel("Decision").fill("/confirm Declare war on Russia");
   await panel.getByLabel("Decision").press("Enter");
   await page.waitForTimeout(400);
+  // Krigsfliken och arméer
+  await panel.getByRole("tab", { name: /^War/ }).click();
+  ok(await panel.getByTestId("war-panel").count() === 1, `${vp.name}: war tab shown while at war`);
+  await panel.getByTestId("war-army").first().click();
+  await page.waitForTimeout(200);
+  ok(await page.getByTestId("army-modal").count() === 1, `${vp.name}: army window opens`);
+  await page.getByLabel("Army name").fill("Northern Shield");
+  await page.getByRole("button", { name: "Rename" }).click();
+  await page.waitForTimeout(300);
+  ok((await page.getByTestId("army-modal").textContent()).includes("Northern Shield"), `${vp.name}: army renamed`);
+  await page.screenshot({ path: `${SHOTS}/${vp.name}-10-army.png` });
+  await page.getByRole("button", { name: "Move (click map)" }).click();
+  ok(await page.getByTestId("move-hint").count() === 1, `${vp.name}: click-map move mode`);
+  const mb = await page.getByTestId("map").boundingBox();
+  await page.mouse.click(mb.x + mb.width / 2, mb.y + mb.height / 2);
+  await page.waitForTimeout(300);
+  if (await page.getByTestId("army-modal").count()) await page.getByRole("button", { name: "Close" }).click();
+  if (vp.name === "mobile") await page.getByRole("navigation", { name: "Panels" }).getByRole("button", { name: /Advisor/ }).click();
+  await panel.getByRole("tab", { name: /^War/ }).click();
+  await page.screenshot({ path: `${SHOTS}/${vp.name}-11-war-tab.png` });
+  await panel.getByRole("tab", { name: /Advisor/ }).click();
+  ok(await page.getByTestId("army-marker").count() > 0, `${vp.name}: army markers on map`);
   if (vp.name === "mobile") await page.getByRole("button", { name: "Close panel" }).click();
 
   // Tid (stora nyheter och beslut stänger vi när de dyker upp)

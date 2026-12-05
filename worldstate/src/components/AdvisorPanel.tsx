@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import type { ChatMessage } from "@/engine/types";
 import { useGame, type AdvisorTab as Tab } from "@/store/game";
 import AlliancesPanel from "./AlliancesPanel";
+import WarPanel from "./WarPanel";
 import { Badge, Button, Icon, Meter, PanelHeader, Tabs, cx } from "@/ui/primitives";
 
 const SUGGESTIONS = [
@@ -26,15 +27,17 @@ export default function AdvisorPanel({ onCollapse, collapseIcon = "right" }: { o
   const tab = g.advisorTab, setTab = g.setAdvisorTab;
   const w = g.world!;
   const open = w.negotiations.filter((n) => (n.status === "open" || n.status === "countered") && [n.proposer, ...n.parties].includes(w.playerId));
+  const atWar = w.wars.some((x) => x.attackers.includes(w.playerId) || x.defenders.includes(w.playerId));
   const pendingVotes = (w.votes ?? []).filter((v) => v.status === "open" && !v.votes[w.playerId] && v.target !== w.playerId && w.treaties.find((x) => x.id === v.treatyId)?.members.includes(w.playerId)).length;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="advisor-panel">
       <PanelHeader title={t("panel.advisor")} onCollapse={onCollapse} collapseIcon={collapseIcon}
         right={<span className="text-[10px] text-ink-3" title="Free offline engine; external AI can be connected later">{getProvider().label}</span>} />
-      <Tabs<Tab> value={tab} onChange={setTab} tabs={[{ id: "chat", label: t("tab.chat") }, { id: "talks", label: t("tab.talks"), badge: open.length }, { id: "alliances", label: t("tab.alliances"), badge: pendingVotes }, { id: "agenda", label: t("tab.agenda") }]} />
+      <Tabs<Tab> value={tab} onChange={setTab} tabs={[{ id: "chat", label: t("tab.chat") }, { id: "talks", label: t("tab.talks"), badge: open.length }, { id: "alliances", label: t("tab.alliances"), badge: pendingVotes }, ...(atWar ? [{ id: "war" as Tab, label: t("tab.war") }] : []), { id: "agenda", label: t("tab.agenda") }]} />
       {tab === "chat" && <Chat />}
       {tab === "talks" && <Talks />}
       {tab === "alliances" && <AlliancesPanel />}
+      {tab === "war" && (atWar ? <WarPanel /> : <Chat />)}
       {tab === "agenda" && <Agenda />}
     </div>
   );

@@ -20,7 +20,9 @@ export function initialMovements(): Record<string, MovementState> {
   return Object.fromEntries(SEPARATISTS.map((s) => [s.id, { status: "dormant", support: START_SUPPORT[s.id] ?? 40 } as MovementState]));
 }
 
-const info = (id: string) => SEPARATISTS.find((s) => s.id === id);
+/** Alla rörelser: fördefinierade och de som uppstått under spelet. */
+export const allMovements = (w: WorldState): SeparatistInfo[] => [...SEPARATISTS, ...(w.customMovements ?? [])];
+const info = (w: WorldState, id: string) => allMovements(w).find((s) => s.id === id);
 const nm = (w: WorldState, id: string) => w.countries[id]?.name ?? id;
 
 /** Moderlandet = nuvarande ägare av rörelsens provinser (kan ha bytts genom krig eller union). */
@@ -32,7 +34,7 @@ export function parentOf(w: WorldState, s: SeparatistInfo): string | null {
 
 /** Månatlig utveckling av alla rörelser. */
 export function monthlyMovements(w: WorldState) {
-  for (const s of SEPARATISTS) {
+  for (const s of allMovements(w)) {
     const m = w.movements[s.id];
     if (!m || m.status === "independent") continue;
     const parentId = parentOf(w, s);
@@ -111,7 +113,7 @@ function referendum(w: WorldState, s: SeparatistInfo, m: MovementState, parent: 
 
 /** Skapar en ny stat av rörelsens provinser. Fientlig = moderlandet vägrar och kriget börjar. */
 export function declareIndependence(w: WorldState, movementId: string, hostile: boolean, detail?: string): ApplyResult {
-  const s = info(movementId);
+  const s = info(w, movementId);
   const m = w.movements[movementId];
   if (!s || !m || m.status === "independent") return { ok: false, error: "Unknown or already independent movement" };
   const parentId = parentOf(w, s);
@@ -154,4 +156,4 @@ export function declareIndependence(w: WorldState, movementId: string, hostile: 
 }
 
 export const movementForCountry = (w: WorldState, parentId: string) =>
-  SEPARATISTS.filter((s) => parentOf(w, s) === parentId && w.movements[s.id]?.status !== "independent");
+  allMovements(w).filter((s) => parentOf(w, s) === parentId && w.movements[s.id]?.status !== "independent");

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { applyAll } from "./actions";
-import { abbreviate, allianceName, playerAlliances, processVotes, ruleFor, tally } from "./alliances";
+import { abbreviate, allianceName, monthlyUltimatums, playerAlliances, processVotes, ruleFor, tally } from "./alliances";
 import { addDays } from "./date";
-import { hasSanction, isAtWar } from "./relations";
+import { hasSanction, isAtWar, setRelation } from "./relations";
 import { createWorld } from "./scenario";
 import { advanceDay } from "./simulation";
 import { runDecision } from "@/ai/service";
@@ -73,9 +73,16 @@ describe("nya allianser och ultimatum", () => {
     for (let i = 0; i < 3650; i++) advanceDay(w);
     const created = w.treaties.slice(before).filter((t) => t.leader && t.leader !== "SWE");
     expect(created.length).toBeGreaterThan(0);
-    expect(w.news.some((n) => /ultimatum/i.test(n.headline)) || w.dilemmas.some((d) => d.id.includes("ultimatum"))).toBe(true);
     expect((w.votes ?? []).length).toBeGreaterThan(0);
   });
+});
+
+test("fientlig, starkare granne kan ställa ultimatum till spelaren", () => {
+  const w = createWorld("FIN", 5);
+  setRelation(w, "RUS", "FIN", 10); setRelation(w, "FIN", "RUS", 10);
+  w.wars = [];
+  for (let i = 0; i < 400 && !w.dilemmas.some((d) => d.id.includes("ultimatum")); i++) monthlyUltimatums(w);
+  expect(w.dilemmas.some((d) => d.id.includes("ultimatum"))).toBe(true);
 });
 
 describe("rådgivaren och allianser", () => {

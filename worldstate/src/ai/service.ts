@@ -59,6 +59,27 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
     out.push(msg(w, r.errors.length ? "system" : "advisor", r.errors.length ? `The motion could not be tabled: ${r.errors[0]}` : `${r.effects[0]}. Members will vote over the next ten days.`, { speaker: "Alliance Envoy" }));
     return { ...finish(w, out), open: "alliances" };
   }
+  // Direkta åtgärder från gränssnittet (krigssidan, arméfönstret). Bara spelarens egna, vitlistade åtgärder.
+  const act = text.match(/^\/act\s+(\{.*\})\s*$/s);
+  if (act) {
+    let spec: { label?: unknown; action?: Record<string, unknown>; actions?: Record<string, unknown>[] } = {};
+    try { spec = JSON.parse(act[1]); } catch { /* ogiltig */ }
+    const list = (Array.isArray(spec.actions) ? spec.actions : [spec.action ?? {}]).slice(0, 30);
+    const p = w.playerId;
+    const ownArmy = (id: unknown) => w.armies.some((x) => x.id === id && x.owner === p);
+    const ok = (a: Record<string, unknown>) =>
+      (["spy_op", "air_strike", "peace_offer"].includes(String(a.type)) && a.from === p) ||
+      (a.type === "army_recruit" && a.country === p) ||
+      (["army_move", "army_order", "army_split", "army_disband"].includes(String(a.type)) && ownArmy(a.army)) ||
+      (a.type === "army_merge" && ownArmy(a.army) && ownArmy(a.into)) ||
+      (a.type === "war_stance" && a.country === p) || (a.type === "alliance_vote" && a.proposer === p);
+    out[0].text = typeof spec.label === "string" ? spec.label.slice(0, 120) : "Order";
+    if (!list.every(ok)) { out.push(msg(w, "system", "That order is not available.")); return finish(w, out); }
+    const r = applyAll(w, list);
+    const t0 = String(list[0]?.type);
+    out.push(msg(w, r.errors.length && !r.effects.length ? "system" : "advisor", r.effects.length ? r.effects.join(". ") + "." : `Not possible: ${r.errors[0]}`, { speaker: t0 === "spy_op" ? "Intelligence Service" : t0 === "peace_offer" ? "Foreign Ministry" : "General Staff", effects: r.effects }));
+    return finish(w, out);
+  }
   const create = text.match(/^\/alliance-create\s+(\{.*\})\s*$/s);
   if (create) {
     let spec: { name?: unknown; short?: unknown; type?: unknown; members?: unknown } = {};
@@ -101,7 +122,7 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
     }
   }
   if (r.verdict !== "clarify" && r.verdict !== "briefing" && r.verdict !== "confirm")
-    w.decisions.push({ id: newId(w, "d"), date: w.date, input: ctx.input, summary: r.interpretation, verdict: r.verdict, feasibility: r.feasibility });
+    w.decisions.push({ id: newId(w, "d"), date: w.date, input: ctx.input, summary: r.interpretation, verdict: r.verdict, feasibility: r.feasibility, intent: r.intent, targets: r.targets });
   out.push(msg(w, "advisor", r.narrative, {
     speaker: "Chief Advisor", feasibility: r.verdict === "briefing" ? undefined : r.feasibility, verdict: r.verdict,
     risks: r.risks, advisors: r.advisors, effects: [...effects, ...errors.map((e) => `Rejected by engine: ${e}`)], choices: r.choices,

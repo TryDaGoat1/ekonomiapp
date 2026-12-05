@@ -1,5 +1,13 @@
 # Status
 
+## Testat och fungerar (0.4)
+- 70 enhetstester gröna (nytt: arméer via rådgivaren på engelska och svenska, förflyttning till gränsen, namnbyte,
+  dela/rekrytera, inget intåg i neutrala länder, anfall i krig, samtalsminne och kontrollfråga, "them", följdorder,
+  spioner, självständighet för Texas, fredsvillkor, lämna allians, vitlistade `/act`-order, migrering till schema 3).
+- Webbläsartest 1280 px och 390 px: krigsfliken visas i krig, arméfönstret öppnas, namnbyte, flytta via kartklick,
+  armémarkörer på kartan.
+- Stickprov 5 år: ~400 arméer, 1,2–1,5 ms per speldag, 20–35 provinser byter ägare, 2–3 nya krig.
+
 ## Testat och fungerar (0.3)
 - 53 enhetstester gröna (nytt: alliansomröstningar, krigsbeslut, ogiltiga förslag, namngivning, 10 års simulering
   med nya allianser/ultimatum, rådgivarens alliansorder på engelska och svenska, `/vote`, `/alliance-create`).

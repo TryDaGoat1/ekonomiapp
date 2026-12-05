@@ -1,4 +1,6 @@
 /** Spelmotorns tidssteg. Allt tidsberoende sker här och bara när tiden går. */
+import { processArmies } from "./armies";
+import { monthlyCovertOps } from "./ops";
 import { addDays, dayOfMonth } from "./date";
 import { monthlyEconomy, monthlyRelationDrift } from "./economy";
 import { dailyWorldEvents, processScheduled } from "./events";
@@ -35,8 +37,10 @@ export function advanceDay(w: WorldState): TickReport {
     monthlyAllianceActivity(w);
     monthlyUltimatums(w);
     monthlyOffersToPlayer(w);
+    monthlyCovertOps(w);
   }
   processVotes(w);
+  processArmies(w);
   processWars(w);
   dailyWorldEvents(w);
   processDilemmas(w);

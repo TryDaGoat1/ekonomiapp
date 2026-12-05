@@ -168,6 +168,7 @@ function execute(w: WorldState, t: Treaty, v: AllianceVote, yes: CountryId[]) {
   const acts: EngineAction[] = [];
   let body = "";
   let importance: 1 | 2 | 3 = 2;
+  let headline = `${t.short} decides: ${VOTE_INFO[v.kind].label.toLowerCase()} – ${nm(w, T)}`;
   switch (v.kind) {
     case "sanction":
       for (const m of t.members) if (m !== T && !hasSanction(w, m, T)) acts.push({ type: "sanction", from: m, to: T, active: true });
@@ -198,8 +199,8 @@ function execute(w: WorldState, t: Treaty, v: AllianceVote, yes: CountryId[]) {
       } else {
         const avg = t.members.reduce((s, m) => s + getRelation(w, T, m), 0) / t.members.length;
         const ev = evaluateProposal(w, T, v.proposer, "alliance", { noise: false });
-        if (avg >= 52 && ev.score > -10) { acts.push({ type: "treaty_join", treatyId: t.id, country: T }); body = `${nm(w, T)} accepted the invitation and joined the ${t.short}.`; importance = 3; }
-        else body = `${nm(w, T)} declined the invitation to join the ${t.short}.`;
+        if (avg >= 52 && ev.score > -10) { acts.push({ type: "treaty_join", treatyId: t.id, country: T }); body = `${nm(w, T)} accepted the invitation and joined the ${t.short}.`; importance = t.members.length >= 10 ? 3 : 2; headline = `${nm(w, T)} joins the ${t.short}`; }
+        else { body = `${nm(w, T)} declined the invitation to join the ${t.short}.`; importance = 1; headline = `${nm(w, T)} declines ${t.short} membership`; }
       }
       break;
     case "expel":
@@ -236,7 +237,7 @@ function execute(w: WorldState, t: Treaty, v: AllianceVote, yes: CountryId[]) {
     }
   }
   const res = applyAll(w, acts);
-  addNews(w, { headline: `${t.short} decides: ${VOTE_INFO[v.kind].label.toLowerCase()} – ${nm(w, T)}`, body, countries: [v.proposer, T, ...yes.slice(0, 4)].filter((x, i, a) => a.indexOf(x) === i), category: v.kind === "war" ? "conflict" : "treaty", importance, breaking: importance === 3, consequences: res.effects.slice(0, 5) });
+  addNews(w, { headline, body, countries: [v.proposer, T, ...yes.slice(0, 4)].filter((x, i, a) => a.indexOf(x) === i), category: v.kind === "war" ? "conflict" : "treaty", importance, breaking: importance === 3, consequences: res.effects.slice(0, 5) });
 }
 
 function inviteDilemma(w: WorldState, t: Treaty, by: CountryId) {

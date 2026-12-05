@@ -8,10 +8,11 @@ import type { ChatMessage, NewsItem, WorldState } from "@/engine/types";
 import { AUTOSAVE_SLOT, storage } from "@/storage/saves";
 import type { MapMode } from "@/map/modes";
 import { newsChoices } from "./reactions";
+import { placeName } from "@/engine/armies";
 
 export type Screen = "menu" | "select" | "game";
 export type Speed = 1 | 2 | 5 | 10;
-export type AdvisorTab = "chat" | "talks" | "alliances" | "agenda";
+export type AdvisorTab = "chat" | "talks" | "alliances" | "war" | "agenda";
 export type Sheet = null | "country" | "advisor" | "news" | "menu";
 
 interface GameStore {
@@ -40,6 +41,12 @@ interface GameStore {
   /** Aktiv flik i rådgivarpanelen. */
   advisorTab: AdvisorTab;
   setAdvisorTab(t: AdvisorTab): void;
+  /** Öppen armé (fönster) och armé som väntar på ett mål på kartan. */
+  armyId: string | null;
+  moveArmy: string | null;
+  showArmy(id: string | null): void;
+  startMove(id: string | null): void;
+  pickProvince(pid: string): void;
   flyTo(id: string): void;
   dismissBreaking(): void;
   showDilemma(id: string | null): void;
@@ -72,6 +79,16 @@ export const useGame = create<GameStore>((set, get) => ({
   sheet: null, newsDetail: null, highlight: [], busy: false, unread: 0, menuOpen: false, lastAutosave: null, fly: null,
   breaking: [], dilemmaId: null, advisorTab: "chat",
   setAdvisorTab: (advisorTab) => set({ advisorTab }),
+  armyId: null, moveArmy: null,
+  showArmy: (armyId) => set({ armyId, moveArmy: null }),
+  startMove: (moveArmy) => set({ moveArmy, armyId: null, sheet: null }),
+  pickProvince(pid) {
+    const id = get().moveArmy;
+    if (!id) return;
+    set({ moveArmy: null, armyId: id });
+    const a = get().world?.armies.find((x) => x.id === id);
+    void get().send(`/act ${JSON.stringify({ label: `Move ${a?.name ?? "army"} to ${placeName(pid)}`, action: { type: "army_move", army: id, to: pid } })}`);
+  },
   flyTo: (id) => set({ fly: { id, n: (get().fly?.n ?? 0) + 1 }, selected: id }),
   dismissBreaking: () => set({ breaking: get().breaking.slice(1), highlight: [] }),
   showDilemma: (dilemmaId) => set({ dilemmaId }),
@@ -85,13 +102,13 @@ export const useGame = create<GameStore>((set, get) => ({
       `Welcome to the cabinet room. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
       `stability ${Math.round(c.stats.stability)}/100 and approval ${Math.round(c.stats.approval)}. Time is paused. Ask for a briefing or give your first order.`,
       meta: { speaker: "Chief of Staff", choices: [{ label: "Situation briefing", command: "What is our situation?" }] } });
-    set({ breaking: [], dilemmaId: null, world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
+    set({ breaking: [], dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
     void get().saveGame("Autosave", true);
   },
   async loadGame(slot) {
     const w = await storage.load(slot).catch(() => null);
     if (!w) return false;
-    set({ breaking: [], dilemmaId: null, world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
+    set({ breaking: [], dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
     return true;
   },
   async saveGame(name, auto = false) {

@@ -13,7 +13,15 @@ const ALIASES: Record<string, string> = {
   Turkey: "TUR", Turkish: "TUR", Indian: "IND", Japanese: "JPN", Tokyo: "JPN", Taiwanese: "TWN", Polish: "POL",
   Italian: "ITA", Spanish: "ESP", Brazilian: "BRA", Mexican: "MEX", Canadian: "CAN", Australian: "AUS", Vatican: "VAT",
   "Czech Republic": "CZE", Czechia: "CZE", "Ivory Coast": "CIV", Burma: "MMR", Palestine: "PSE", Kosovo: "UNK",
-  // Svenska namn
+  Belarusian: "BLR", Georgian: "GEO", Hungarian: "HUN", Czech: "CZE", Romanian: "ROU", Greek: "GRC", Austrian: "AUT", Swiss: "CHE",
+  Egyptian: "EGY", Syrian: "SYR", Iraqi: "IRQ", Pakistani: "PAK", Afghan: "AFG", Estonian: "EST", Latvian: "LVA", Lithuanian: "LTU",
+  Portuguese: "PRT", Irish: "IRL", Belgian: "BEL", Argentine: "ARG", Argentinian: "ARG", Chilean: "CHL", Venezuelan: "VEN", Cuban: "CUB",
+  Vietnamese: "VNM", Thai: "THA", Indonesian: "IDN", Filipino: "PHL", Mongolian: "MNG", Kazakh: "KAZ", Serbian: "SRB", Croatian: "HRV",
+  Bulgarian: "BGR", Moldovan: "MDA", Armenian: "ARM", Azerbaijani: "AZE", Nigerian: "NGA", Ethiopian: "ETH", Kenyan: "KEN",
+  Yemeni: "YEM", Libyan: "LBY", Algerian: "DZA", Moroccan: "MAR", Sudanese: "SDN", Somali: "SOM", Icelandic: "ISL",
+  "North Korean": "PRK", "South Korean": "KOR", "South African": "ZAF", "New Zealand": "NZL", Kiwi: "NZL", Slovak: "SVK", Slovenian: "SVN",
+  // Svenska namn och adjektiv
+  ryska: "RUS", ryssarna: "RUS", ryssen: "RUS", finska: "FIN", norska: "NOR", danska: "DNK", tyska: "DEU", franska: "FRA", polska: "POL", ukrainska: "UKR", kinesiska: "CHN", amerikanska: "USA", svenska: "SWE",
   Ryssland: "RUS", Kanada: "CAN", Tyskland: "DEU", Frankrike: "FRA", Norge: "NOR", Danmark: "DNK", Kina: "CHN", Sverige: "SWE",
   Storbritannien: "GBR", Spanien: "ESP", Italien: "ITA", Polen: "POL", Nederländerna: "NLD", Belgien: "BEL", Schweiz: "CHE",
   Österrike: "AUT", Grekland: "GRC", Turkiet: "TUR", Ungern: "HUN", Tjeckien: "CZE", Rumänien: "ROU", Estland: "EST", Lettland: "LVA",

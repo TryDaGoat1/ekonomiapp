@@ -12,6 +12,8 @@ import { getRelation, isAtWar, relationLevel } from "@/engine/relations";
 import type { WorldState } from "@/engine/types";
 import { loadGeo, loadGlyphs, type GeoData } from "./geo";
 import { computeColors, MAP, type MapMode } from "./modes";
+import { isIntel, provincePoint } from "@/engine/armies";
+import { asset } from "./geo";
 
 export interface MapViewProps {
   world: WorldState;
@@ -27,6 +29,18 @@ export interface MapViewProps {
   flyTo?: string | null;
   flyKey?: number;
   onLegend?: (legend: ReturnType<typeof computeColors>["legend"]) => void;
+  /** Klick på en armé (flaggmarkör). */
+  onArmy?: (id: string) => void;
+  /** Vald armé; när `moveArmy` är satt väljer nästa klick på kartan dess mål. */
+  armyId?: string | null;
+  moveArmy?: string | null;
+  onProvincePick?: (pid: string) => void;
+}
+
+/** Arméer som visas: våra, fienders (i krig med oss), valt land och länder vi har underrättelser om. */
+function visibleArmies(w: WorldState, selected: string | null) {
+  const p = w.playerId;
+  return (w.armies ?? []).filter((a) => a.owner === p || a.owner === selected || isAtWar(w, p, a.owner) || isIntel(w, p, a.owner));
 }
 
 function labelData(w: WorldState) {
@@ -72,6 +86,8 @@ export default function MapView(p: MapViewProps) {
   const lastHover = useRef<string | null>(null);
   const lastSig = useRef("");
   const lastOwnSig = useRef("");
+  const mlRef = useRef<typeof import("maplibre-gl") | null>(null);
+  const markers = useRef(new Map<string, { m: import("maplibre-gl").Marker; el: HTMLButtonElement; key: string }>());
 
   // Skapa kartan en gång.
   useEffect(() => {
@@ -81,6 +97,7 @@ export default function MapView(p: MapViewProps) {
       const [ml, geo, glyphs] = await Promise.all([import("maplibre-gl"), loadGeo(), loadGlyphs()]);
       if (cancelled || !el.current) return;
       geoRef.current = geo;
+      mlRef.current = ml;
       // MapLibre v6 (ESM): bundlern emitterar workern som egen fil.
       ml.setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
       ml.addProtocol("wsglyph", async (req) => {
@@ -108,6 +125,7 @@ export default function MapView(p: MapViewProps) {
             provinces: { type: "geojson", data: geo.provinces, promoteId: "id" },
             borders: { type: "geojson", data: geo.borders, generateId: true },
             labels: { type: "geojson", data: labelData(props.current.world) },
+            paths: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
           },
           layers: [
             { id: "ocean", type: "background", paint: { "background-color": MAP.ocean } },
@@ -123,6 +141,7 @@ export default function MapView(p: MapViewProps) {
             { id: "highlight", type: "line", source: "borders", paint: { "line-color": "#d9a441", "line-width": 1.5, "line-dasharray": [2, 1.5], "line-opacity": st("hl", 1, 0) as never } },
             { id: "player", type: "line", source: "borders", paint: { "line-color": MAP.accent, "line-width": 1.2, "line-opacity": st("pl", 0.85, 0) as never } },
             { id: "selected", type: "line", source: "borders", paint: { "line-color": MAP.select, "line-width": ["interpolate", ["linear"], ["zoom"], 1, 1.2, 6, 2.4], "line-opacity": st("sel", 1, 0) as never } },
+            { id: "army-paths", type: "line", source: "paths", layout: { "line-cap": "round" }, paint: { "line-color": ["get", "color"] as never, "line-width": 2, "line-dasharray": [1.5, 1.5], "line-opacity": 0.9 } },
             { id: "labels", type: "symbol", source: "labels", layout: {
               "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"],
               // Storlek 0 döljer etiketten (och dess kollisionsyta) tills man zoomat in tillräckligt.
@@ -148,13 +167,14 @@ export default function MapView(p: MapViewProps) {
       map.on("click", (e) => {
         if (props.current.interactive === false) return;
         const pid = provinceAt(e);
+        if (props.current.moveArmy) { if (pid) props.current.onProvincePick?.(pid); return; }
         props.current.onSelect?.(pid ? props.current.world.provinceOwner[pid] ?? null : null);
       });
       map.on("mousemove", (e) => {
         if (props.current.interactive === false) return;
         const pid = provinceAt(e);
         const owner = pid ? props.current.world.provinceOwner[pid] : null;
-        map.getCanvas().style.cursor = owner ? "pointer" : "";
+        map.getCanvas().style.cursor = props.current.moveArmy ? "crosshair" : owner ? "pointer" : "";
         setHover(pid && owner ? { pid, x: e.point.x, y: e.point.y } : null);
       });
       map.on("mouseout", () => setHover(null));
@@ -222,6 +242,49 @@ export default function MapView(p: MapViewProps) {
     }
   }, [ready, p.rev, p.world, p.mode, p.focus, p.perspective, p.selected, p.highlight, hover?.pid]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Arméer: flaggmarkörer vid städer och streckade marschvägar.
+  useEffect(() => {
+    const map = mapRef.current, ml = mlRef.current;
+    if (!ready || !map || !ml) return;
+    const w = p.world;
+    const list = p.interactive === false ? [] : visibleArmies(w, p.selected);
+    const seen = new Set<string>();
+    const stack: Record<string, number> = {};
+    for (const a of list) {
+      seen.add(a.id);
+      const pt = provincePoint(a.location);
+      const i = (stack[a.location] = (stack[a.location] ?? -1) + 1);
+      const c = w.countries[a.owner];
+      const tone = a.owner === w.playerId ? "own" : isAtWar(w, w.playerId, a.owner) ? "enemy" : "other";
+      const label = `${c?.name ?? a.owner} – ${a.name}: ${Math.round(a.size)}k troops`;
+      const key = `${pt.x},${pt.y},${i},${tone},${label},${a.path?.length ? 1 : 0},${p.armyId === a.id ? 1 : 0},${c?.flag}`;
+      let cur = markers.current.get(a.id);
+      if (!cur) {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.dataset.testid = "army-marker";
+        el.addEventListener("click", (ev) => { ev.stopPropagation(); props.current.onArmy?.(a.id); });
+        const m = new ml.Marker({ element: el, anchor: "center" }).setLngLat([pt.x, pt.y]).addTo(map);
+        cur = { m, el, key: "" };
+        markers.current.set(a.id, cur);
+      }
+      if (cur.key === key) continue;
+      cur.key = key;
+      cur.m.setLngLat([pt.x, pt.y]);
+      cur.m.setOffset([i * 13, i * 4]);
+      cur.el.title = label;
+      cur.el.setAttribute("aria-label", label);
+      cur.el.className = `army-marker army-${tone}${p.armyId === a.id ? " army-sel" : ""}${a.path?.length ? " army-moving" : ""}`;
+      cur.el.innerHTML = c?.flag ? `<img src="${asset(`flags/${c.flag}.svg`)}" alt="" />` : `<span>${(c?.name ?? "?").slice(0, 2)}</span>`;
+    }
+    for (const [id, cur] of markers.current) if (!seen.has(id)) { cur.m.remove(); markers.current.delete(id); }
+    const paths = list.filter((a) => a.path?.length && (a.owner === w.playerId || p.armyId === a.id)).map((a) => ({
+      type: "Feature" as const, properties: { color: a.owner === w.playerId ? MAP.accent : "#e0524f" },
+      geometry: { type: "LineString" as const, coordinates: [a.location, ...a.path!.map((x) => x.replace("~", ""))].map((pid) => { const q = provincePoint(pid); return [q.x, q.y]; }) },
+    }));
+    (map.getSource("paths") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: paths });
+  }, [ready, p.rev, p.world, p.selected, p.armyId, p.interactive]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !p.flyTo) return;
@@ -247,6 +310,11 @@ export default function MapView(p: MapViewProps) {
           <div className="text-ink-3">{hp.name}{hp.capital && hp.t === hoverOwner ? ` · capital ${hp.capital}` : ""}</div>
           {occ && <div className="text-danger">Occupied by {p.world.countries[occ]?.name ?? occ}</div>}
           {rel !== null && <div className="text-ink-3">Relation to us: <span className="tabular text-ink-2">{Math.round(rel)}</span> · {relationLevel(rel).label}</div>}
+        </div>
+      )}
+      {p.moveArmy && (
+        <div className="pointer-events-none absolute left-1/2 top-14 z-10 -translate-x-1/2 rounded-sm border border-accent/60 bg-panel/95 px-3 py-1.5 text-xs text-ink shadow-overlay" data-testid="move-hint">
+          Click a province to send {p.world.armies.find((a) => a.id === p.moveArmy)?.name ?? "the army"} there
         </div>
       )}
       {p.interactive !== false && <MapButtons map={mapRef} />}

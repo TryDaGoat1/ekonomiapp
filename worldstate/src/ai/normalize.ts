@@ -17,6 +17,8 @@ const VOCAB = [
   "humanitarian", "assistance", "strengthen", "deepen", "normalize", "apologize", "expel", "punish", "threaten",
   "conscription", "reserves", "counteroffensive", "separatists", "referendum", "government", "democracy", "republic",
   "monarchy", "election", "elections", "police", "corruption", "climate", "space", "program", "programme", "build",
+  "army", "armies", "troops", "rename", "recruit", "merge", "split", "disband", "frontline", "closer", "towards", "capital",
+  "spies", "espionage", "sabotage", "propaganda", "cyberattack", "intelligence", "concessions", "airstrike", "bomb", "white",
   "invite", "exercise", "coalition", "create", "found", "establish", "members", "abbreviation", "called", "named",
 ];
 
@@ -32,6 +34,11 @@ const SV: [RegExp, string][] = [
   [/\bgå med i\b/g, "join"], [/\blämna\b/g, "leave"], [/\bgå ur\b/g, "leave"], [/\bbistånd\w*/g, "aid"], [/\bhjälp\w*/g, "help"],
   [/\bstatsbesök\w*/g, "state visit"], [/\bbesök\w*/g, "visit"], [/\bvår\w*\b/g, "our"], [/\bgör\b/g, "make"], [/\bläge\w*/g, "situation"],
   [/\bmin(a)?\b/g, "my"], [/\b(rösta\w*|omröstning\w*)/g, "vote"], [/\bbjud(a)? in\b/g, "invite"], [/\butesl\w*/g, "expel"], [/(?<=\s)övning\S*/g, "exercise"],
+  [/\barmé(n|er|erna)?\b/g, "army"], [/\btrupp\w*/g, "troops"], [/\bflytta\w*/g, "move"], [/\bnärmare\b/g, "closer"], [/\bgräns(en|er)?\b/g, "border"],
+  [/\bbyt(a)? namn på\b/g, "rename"], [/\bdöp om\b/g, "rename"], [/\bspion\w*/g, "spies"], [/\bsabot\w*/g, "sabotage"], [/\bbomba\w*/g, "bomb"],
+  [/\bflyganfall\w*/g, "air strike"], [/\brekryter\w*/g, "recruit"], [/\bslå ihop\b/g, "merge"], [/\bdela upp\b/g, "split"], [/\bhuvudstad\w*/g, "capital"],
+  [/\bfronten?\b/g, "front"], [/\bvitt? fred\b/g, "white peace"], [/\bdem\b|\bdom\b/g, "them"], [/\bdet landet\b/g, "that country"], [/\bigen\b/g, "again"],
+  [/\bockså\b/g, "too"], [/\bsamma\b/g, "same"], [/\bdel av\b/g, "part of"], [/\bsjälvständig\w*/g, "independence"], [/\bvar är\b/g, "where are"],
   [/\bskapa\w*/g, "create"], [/\bbilda\w*/g, "form"], [/\bgrunda\w*/g, "found"], [/\bny(a|tt)?\b/g, "new"], [/\begen?\b|\beget\b/g, "own"], [/\bsom heter\b|\bkallad\b/g, "called"],
 ];
 

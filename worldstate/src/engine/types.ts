@@ -97,6 +97,36 @@ export interface War {
   recent?: [number, number];
 }
 
+/** Armé på kartan. Står i en provins (vid en stad) och kan förflyttas längs provinsgrannar. */
+export interface Army {
+  id: string;
+  owner: CountryId;
+  name: string;
+  /** Soldater, tusental. */
+  size: number;
+  /** Moral 0–100 (sjunker i strid och vid reträtt, återhämtar sig i vila). */
+  morale: number;
+  /** Erfarenhet 0–100 (ökar i strid). */
+  experience: number;
+  /** Provins där armén står. */
+  location: string;
+  /** Återstående väg (provins-id). Tom = står still. */
+  path?: string[];
+  /** Dagar på nuvarande förflyttningssteg. */
+  progress?: number;
+  /** Order: försvara (gräver ned sig), anfalla (går in i fiendeland), hålla (står still). */
+  stance: "defend" | "attack" | "hold";
+  /** Styrs av generalstaben (AI) i stället för spelaren. */
+  auto: boolean;
+  /** Dagar på samma plats (ger förskansning). */
+  dug?: number;
+  /** Mål som spelaren gav (för visning). */
+  target?: string;
+  created: ISODate;
+  /** Strider vunna/förlorade. */
+  record?: [number, number];
+}
+
 /** Självständighetsrörelse (se data/generated/separatists.json). */
 export interface MovementState {
   status: "dormant" | "referendum" | "independent" | "suppressed";
@@ -180,6 +210,9 @@ export interface DecisionRecord {
   summary: string;
   verdict: string;
   feasibility: number;
+  /** Tolkad avsikt och mål (rådgivarens minne). */
+  intent?: string;
+  targets?: CountryId[];
 }
 
 export interface ChatMessage {
@@ -223,6 +256,12 @@ export interface WorldState {
   dilemmas: Dilemma[];
   /** Omröstningar i allianser. */
   votes?: AllianceVote[];
+  /** Arméer på kartan. */
+  armies: Army[];
+  /** Underrättelser: "A>B" → datum då A:s kunskap om B:s arméer upphör. */
+  intel?: Record<string, ISODate>;
+  /** Självständighetsrörelser som uppstått under spelet (utöver de fördefinierade). */
+  customMovements?: { id: string; name: string; parent: CountryId; flag: string | null; provinces: string[] }[];
   /** Vapenstillestånd: "A|B" → datum då nya krig mellan paret åter blir möjliga. */
   truces?: Record<string, ISODate>;
   /** Ordningen för relationsmatrisen. */

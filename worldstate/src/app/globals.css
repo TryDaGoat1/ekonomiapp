@@ -33,3 +33,13 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overs
 @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .fade-in { animation: fade-in 180ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } }
+
+/* Arméer på kartan: landets flagga med färgad ram (egen = accent, fiende = varning). */
+.army-marker { display: grid; place-items: center; width: 24px; height: 17px; padding: 0; border-radius: 3px; border: 1.5px solid var(--color-line-strong); background: var(--color-panel); cursor: pointer; transition: transform 150ms; }
+.army-marker img { width: 100%; height: 100%; object-fit: cover; border-radius: 1px; display: block; }
+.army-marker span { font-size: 8px; font-weight: 600; color: var(--color-ink-2); }
+.army-marker:hover { transform: scale(1.15); }
+.army-own { border-color: var(--color-accent); }
+.army-enemy { border-color: var(--color-danger); }
+.army-sel { outline: 1.5px solid var(--color-ink); outline-offset: 1px; }
+.army-moving { border-style: dashed; }

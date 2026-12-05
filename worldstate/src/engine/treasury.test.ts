@@ -101,6 +101,17 @@ describe("skuldkris", () => {
     expect(d.status).toBe("resolved");
   });
 
+  test("lån täcker högst 60 % av gapet – resten måste sparas", () => {
+    const w = createWorld("SWE", 1);
+    broke(w);
+    const d = startDebtCrisis(w);
+    for (const l of lenders(w)) applyAction(w, { type: "debt_loan_talk", lender: l.id, text: "We pay 8% interest, carry out reforms, support you politically and give you a military base" });
+    const loans = d.loans.reduce((x, l) => x + l.cover, 0);
+    expect(d.loans.length).toBeGreaterThanOrEqual(2);
+    expect(loans).toBeLessThanOrEqual(d.target * 0.6 + 0.01);
+    expect(d.status).toBe("active");
+  });
+
   test("betalningsinställelse skriver ned skulden men kostar dyrt", () => {
     const w = createWorld("SWE", 1);
     broke(w);

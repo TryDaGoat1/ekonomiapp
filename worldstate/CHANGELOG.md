@@ -1,5 +1,27 @@
 # Ändringslogg
 
+## 0.9.0 – 2026-12-05
+- **Pengar får följder.** Engångskostnader (nya arméer, flyganfall, spionage, mobilisering, bistånd, investeringar,
+  krisförhandlingar, krigskostnader) läggs på statsskulden och syns i en **kostnadslogg** och som en kort notis med
+  belopp i dollar. Tidigare blev varje engångskostnad av misstag ett permanent årligt underskott.
+- **Statskassan** (knappen i toppraden): finansiellt utrymme 0–100 med förklaring (skuld över vad marknaderna tål,
+  underskott, nyliga utgifter, krig, inflation). Fyra lägen: god, ansträngd, pressad och tom.
+- **Ont om pengar gör allt svårare**: allt kostar 25 %–120 % mer, nya arméer blir upp till 70 % mindre med sämre
+  utbildning, moral och utrustning, flyganfall saknar precisionsvapen, mobilisering ger mindre beredskap och
+  spioner lyckas sämre. Bekräftelserutan visar det innan man bestämmer sig.
+- **Militära beslut kostar förtroende**: en ny armé i fredstid oroar grannarna (relationer −2), flyganfall som
+  angripare kostar trovärdighet.
+- **Årsbudget**: skatter, välfärd, försvar och investeringar med reglage (procent av BNP). Följderna visas direkt och
+  parlamentet röstar; stödet beror på regeringens popularitet, hur smärtsam budgeten är och underskottet. Man kan
+  köpa stöd med regionala pengar eller göra det till en förtroendeomröstning (stor förlust om den faller).
+  Diktaturer beslutar själva men förlorar stabilitet på impopulära budgetar. En budget per tio månader.
+- **Skuldkris**: är kassan tom två månader i rad slutar marknaderna låna ut. Spelaren måste täcka ett
+  finansieringsgap inom 150 dagar genom att välja besparingar (moms, välfärd, löner, investeringar, försvar,
+  skatt på rika, privatisering, bistånd – var och en med egna följder) och förhandla om räddningslån i chatt med
+  rika länder (ränta, reformer, politiskt stöd, marknadstillträde, militärbas). Annars – eller frivilligt –
+  betalningsinställelse: skulden skrivs ned 30 % men ekonomin, stödet och trovärdigheten rasar och ingen lånar ut på tre år.
+- Krisavtal med pristillägg kostar varje månad så länge kontraktet löper.
+
 ## 0.8.0 – 2026-12-05
 - **Stora försörjningskriser** (oftast 1–2 per år, högst 3): ett land stoppar exporten (embargo), ett sund stängs
   (Hormuz, Bab el-Mandeb, Suez, Bosporen, Taiwansundet …), missväxt hos spannmålsexportörer eller stopp i

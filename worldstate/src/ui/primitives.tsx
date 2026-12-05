@@ -9,6 +9,7 @@ const ICONS: Record<string, string> = {
   play: "M7 5l11 7-11 7z", pause: "M7 5h3v14H7zM14 5h3v14h-3z", left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6",
   down: "M6 9l6 6 6-6", up: "M6 15l6-6 6 6", close: "M6 6l12 12M18 6L6 18", menu: "M4 7h16M4 12h16M4 17h16",
   globe: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z",
+  bank: "M12 4l8 5H4zM5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18",
   chat: "M4 5h16v11H9l-5 4z", news: "M5 5h11v14H5zM16 9h3v8a2 2 0 01-2 2M8 9h5M8 12h5M8 15h3", flag: "M5 21V4M5 4h11l-2 4 2 4H5",
   send: "M4 12l16-8-6 16-2-7z", save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6", search: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4",
 };

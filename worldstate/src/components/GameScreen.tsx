@@ -9,6 +9,7 @@ import AdvisorPanel from "./AdvisorPanel";
 import BreakingNews from "./BreakingNews";
 import WorldHeadline from "./WorldHeadline";
 import { CrisisBanner, CrisisPrompt, CrisisRoom, NegotiationChat } from "./Crisis";
+import { SpendToast, Treasury } from "./Treasury";
 import { crisisMapData } from "@/map/crisisMap";
 import { loadSettings } from "./SettingsForm";
 import DilemmaModal from "./DilemmaModal";
@@ -81,6 +82,7 @@ export default function GameScreen() {
             {crisisMap && <MapModeBar legend={crisisMap.legend} />}
             <CrisisBanner />
             <CrisisRoom />
+            <SpendToast />
           </div>
           {g.panels.bottom ? (
             <section className="hidden h-[210px] shrink-0 flex-col border-t border-line bg-panel lg:flex"><NewsPanel onCollapse={() => g.togglePanel("bottom")} /></section>
@@ -121,7 +123,8 @@ export default function GameScreen() {
       <CrisisPrompt />
       <NegotiationChat />
       <BreakingNews />
-      {!room && !g.crisisPrompt && <DilemmaModal />}
+      {!room && !g.crisisPrompt && !g.treasury && <DilemmaModal />}
+      <Treasury />
       <ArmyModal />
       {g.menuOpen && <GameMenu />}
     </div>

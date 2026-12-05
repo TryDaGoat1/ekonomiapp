@@ -76,5 +76,12 @@ nödlager (60 dagar) eller krisrummet: lägga om försörjningen på kriskartan 
 inte vill sälja. Varje land kan leverera en begränsad andel; länder värderar erbjudanden efter sina behov.
 Brist ger följder varje månad. Allt ligger i `supply.ts`, `crises.ts` och `talks.ts`.
 
+## Statskassan
+Engångskostnader läggs på skulden och loggas (`treasury.ts`). Finansiellt utrymme 0–100 räknas fram ur skuld över
+toleransen (startskulden eller ett tak efter rikedom), underskott, utgifter senaste halvåret, krig och inflation.
+Lägre utrymme gör beslut dyrare och arméer mindre och sämre. Årsbudgeten (skatt, välfärd, försvar, investering)
+röstas i parlamentet. Tom kassa i två månader ger skuldkris: besparingar och räddningslån (förhandlas i chatt) ska
+täcka ett gap inom 150 dagar, annars betalningsinställelse.
+
 ## Ingen spelifiering
 Inga poäng, nivåer eller belöningar – bara konsekvenser i världen.

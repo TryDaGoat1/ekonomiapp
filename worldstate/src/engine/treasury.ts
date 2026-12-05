@@ -215,6 +215,8 @@ export interface DebtCrisis {
 }
 
 export const DEBT_CRISIS_DAYS = 150;
+/** Största andel av gapet som får lånas. */
+export const LOAN_SHARE = 0.6;
 export const covered = (d: DebtCrisis) => d.saved + d.loans.reduce((s, l) => s + l.cover, 0);
 
 /** Kontroll en gång i månaden: tom kassa länge → marknaderna stänger. */
@@ -270,12 +272,16 @@ export function lenders(w: WorldState): Lender[] {
   return Object.values(w.countries)
     .filter((c) => c.alive && c.id !== id && c.stats.gdp > 400 && gdpPerCapita(c.stats) > 12000 && getRelation(w, c.id, id) >= 35 && !isAtWar(w, c.id))
     .sort((a, b) => b.stats.gdp - a.stats.gdp).slice(0, 6)
-    .map((c) => ({ id: c.id, cover: loanCover(w, c.id), demand: lenderDesire(w, c.id) }));
+    .map((c) => ({ id: c.id, cover: loanCover(w, c.id), demand: lenderDesire(w, c.id) }))
+    .filter((l) => l.cover >= 0.1 || w.debtCrisis?.talks[l.id]?.done);
 }
 function loanCover(w: WorldState, from: CountryId) {
   const d = w.debtCrisis;
   const max = (w.countries[from].stats.gdp / Math.max(1, w.countries[w.playerId].stats.gdp)) * 1.2;
-  return r1(Math.min(max, (d?.target ?? 3) * 0.6));
+  const target = d?.target ?? 3;
+  const borrowed = d ? d.loans.reduce((x, l) => x + l.cover, 0) : 0;
+  // Lån täcker högst 60 % av gapet totalt – resten måste sparas.
+  return r1(Math.max(0, Math.min(max, target * 0.4, target * LOAN_SHARE - borrowed)));
 }
 function lenderDesire(w: WorldState, from: CountryId) {
   const rel = getRelation(w, from, w.playerId);

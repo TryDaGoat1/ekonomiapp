@@ -1,5 +1,15 @@
 # Status
 
+## Testat och fungerar (0.9)
+- 113 enhetstester gröna (nytt: kostnader går till skulden och loggen, stora utgifter sänker utrymmet, tom kassa
+  ger mindre/sämre/dyrare arméer och svagare anfall, budgeten ändrar saldot en gång per år, smärtsamma budgetar får
+  svagt stöd, tom kassa i två månader ger skuldkris, besparingar + lån löser den, betalningsinställelse, passiva
+  spelare (SWE, USA, JPN, ITA, ARG) hamnar inte i skuldkris på fem år).
+- Webbläsartest 1280 px och 390 px gröna. Manuellt: statskassan öppnas, budget röstas igenom, tömd kassa ger
+  skuldkris, besparing och låneförhandling på svenska fungerar.
+- Inte testat: datorstyrda länders skuldkriser (bara spelaren får skuldkris); balansen i kostnaderna behöver
+  speltestas.
+
 ## Testat och fungerar (0.8)
 - 104 enhetstester gröna (nytt: försörjningsmix täcker behovet, rutter via sund och stängda sund, embargo sänker
   täckningen, villiga leverantörer inom kapacitet och 100 %, förhandling ger avtal, embargo kan förhandlas bort,

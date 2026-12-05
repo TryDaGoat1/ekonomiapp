@@ -1,5 +1,24 @@
 # Ändringslogg
 
+## 0.8.0 – 2026-12-05
+- **Stora försörjningskriser** (oftast 1–2 per år, högst 3): ett land stoppar exporten (embargo), ett sund stängs
+  (Hormuz, Bab el-Mandeb, Suez, Bosporen, Taiwansundet …), missväxt hos spannmålsexportörer eller stopp i
+  chipsfabriker. Gäller olja, naturgas, spannmål och halvledare – det landet själv exporterar drabbas inte.
+- **Tre vägar** när krisen bryter ut (spelet pausar): rida ut stormen på spotmarknaden (enklast och dyrast –
+  följderna visas i siffror), nödlager/industristöd (köper 45–60 dagar) eller **krisrummet**.
+- **Krisrummet och kriskartan**: världen blir grå, vi är blå, länder som inte kan leverera röda och möjliga
+  leverantörer blågröna och blinkande. Våra försörjningslinjer ritas som sjövägar genom sunden; avklippta linjer
+  är röda och streckade. Klicka på ett land för att se dess väg. Lägg om försörjningen i 5-procentssteg: släpp
+  avklippta leverantörer, köp mer av villiga (varje land kan bara leverera en viss andel, mindre ju större vi är)
+  och förhandla med resten. Pris och månatliga följder uppdateras direkt.
+- **Förhandlingar**: ett chattfönster med landet. Skriv fritt på svenska eller engelska (”Ni får 20 % mer betalt
+  och ett 5-årigt kontrakt”) eller klicka på förslag: högre pris, kontraktslängd, investeringar, hävda sanktioner,
+  politiskt stöd, vapen, spannmål, teknik, förhandlingsrättigheter eller mer volym. Länderna vill olika saker
+  (fattiga vill ha pengar, rika långa kontrakt och stöd, sanktionerade att sanktionerna hävs) och svarar med motbud.
+  För många nej och de bryter samtalen i 60 dagar. Man kan också förhandla sig undan ett embargo.
+- Avtal gäller i flera år; att bryta dem kostar relationer och trovärdighet. Brist ger inflation, lägre tillväxt,
+  missnöje och instabilitet varje månad tills behovet är täckt eller krisen är över.
+
 ## 0.7.1 – 2026-12-05
 - **Mörkare karta igen**: mellan 0.6 och 0.7, närmare det mörka – dämpade landsfärger, mörkblått hav, ljusa etiketter.
 - **Arméernas vägar syns alltid**: förflyttning är blå men blir grön om den går över ett blått land (t.ex. vårt eget);

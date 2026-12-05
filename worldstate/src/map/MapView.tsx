@@ -11,11 +11,14 @@ import { PROVINCE, controllerOf, labelPoint } from "@/engine/provinces";
 import { getRelation, isAtWar, relationLevel } from "@/engine/relations";
 import type { WorldState } from "@/engine/types";
 import { loadGeo, loadGlyphs, type GeoData } from "./geo";
+import type { CrisisMapData } from "./crisisMap";
 import { computeColors, MAP, PATH_COLORS, pathColor, type MapMode } from "./modes";
 import { provincePoint, visibleArmies } from "@/engine/armies";
 import { asset } from "./geo";
 
 export interface MapViewProps {
+  /** Kriskartan (ersätter kartläget medan krisrummet är öppet). */
+  crisis?: CrisisMapData | null;
   /** Glob (standard) eller platt karta. */
   projection?: "globe" | "flat";
   world: WorldState;
@@ -131,6 +134,9 @@ export default function MapView(p: MapViewProps) {
             borders: { type: "geojson", data: geo.borders, generateId: true },
             labels: { type: "geojson", data: labelData(props.current.world) },
             paths: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+            supply: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+            "supply-dots": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+            "supply-points": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
           },
           layers: [
             { id: "ocean", type: "background", paint: { "background-color": MAP.ocean } },
@@ -153,6 +159,12 @@ export default function MapView(p: MapViewProps) {
             // Målet för marschen: en ring i vägens färg.
             { id: "army-path-ends", type: "circle", source: "paths", filter: ["==", ["geometry-type"], "Point"], paint: {
               "circle-radius": 6, "circle-color": "rgba(0,0,0,0)", "circle-stroke-width": 2.5, "circle-stroke-color": ["get", "color"] as never } },
+            // Kriskartan: leverantörer (blinkar), sjövägar och sund.
+            { id: "supply-dots", type: "circle", source: "supply-dots", paint: { "circle-radius": ["get", "r"] as never, "circle-color": ["get", "color"] as never, "circle-opacity": 0.35, "circle-opacity-transition": { duration: 600 }, "circle-blur": 0.4 } },
+            { id: "supply-casing", type: "line", source: "supply", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": MAP.halo, "line-width": ["+", ["get", "width"], 2.5] as never, "line-opacity": 0.6 } },
+            { id: "supply-lines", type: "line", source: "supply", filter: ["==", ["get", "dash"], 0], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"] as never, "line-width": ["get", "width"] as never } },
+            { id: "supply-lines-cut", type: "line", source: "supply", filter: ["==", ["get", "dash"], 1], layout: { "line-cap": "butt", "line-join": "round" }, paint: { "line-color": ["get", "color"] as never, "line-width": ["get", "width"] as never, "line-dasharray": [2, 1.5] } },
+            { id: "supply-points", type: "circle", source: "supply-points", paint: { "circle-radius": 5, "circle-color": ["get", "color"] as never, "circle-stroke-color": MAP.halo, "circle-stroke-width": 1.5 } },
             { id: "labels", type: "symbol", source: "labels", layout: {
               "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"],
               // Storlek 0 döljer etiketten (och dess kollisionsyta) tills man zoomat in tillräckligt.
@@ -209,7 +221,7 @@ export default function MapView(p: MapViewProps) {
     const map = mapRef.current, geo = geoRef.current;
     if (!ready || !map || !geo) return;
     const w = p.world;
-    const { colors, legend } = computeColors(w, p.mode, p.focus, p.perspective);
+    const { colors, legend } = p.crisis ? { colors: p.crisis.colors, legend: p.crisis.legend } : computeColors(w, p.mode, p.focus, p.perspective);
     countryColors.current = colors;
     p.onLegend?.(legend);
     const hl = new Set(p.highlight ?? []);
@@ -256,7 +268,31 @@ export default function MapView(p: MapViewProps) {
       lastLabels.current = lk;
       (map.getSource("labels") as GeoJSONSource).setData(labels);
     }
-  }, [ready, p.rev, p.world, p.mode, p.focus, p.perspective, p.selected, p.highlight, hover?.pid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, p.rev, p.world, p.mode, p.focus, p.perspective, p.selected, p.highlight, hover?.pid, p.crisis?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // När krisrummet öppnas: zooma ut så att alla rutter syns.
+  const crisisId = p.crisis?.key.split("|")[0];
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !crisisId) return;
+    const l = labelPoint(p.world, p.world.playerId);
+    const desk = window.innerWidth >= 1024;
+    map.flyTo({ center: [l ? l.x + 20 : 30, 22], zoom: desk ? 1.75 : 1.0, padding: desk ? { right: 380, left: 0, top: 0, bottom: 0 } : { bottom: Math.round(window.innerHeight * 0.45), top: 0, left: 0, right: 0 }, duration: 900, essential: false });
+  }, [ready, crisisId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Kriskartans linjer, leverantörer och sund; leverantörerna blinkar långsamt.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const empty = { type: "FeatureCollection" as const, features: [] };
+    (map.getSource("supply") as GeoJSONSource | undefined)?.setData(p.crisis?.lines ?? empty);
+    (map.getSource("supply-dots") as GeoJSONSource | undefined)?.setData(p.crisis?.dots ?? empty);
+    (map.getSource("supply-points") as GeoJSONSource | undefined)?.setData(p.crisis?.points ?? empty);
+    if (!p.crisis) return;
+    let on = false;
+    const id = setInterval(() => { on = !on; map.setPaintProperty("supply-dots", "circle-opacity", on ? 0.85 : 0.3); }, 700);
+    return () => clearInterval(id);
+  }, [ready, p.crisis?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Arméer: flaggmarkörer vid städer och streckade marschvägar.
   useEffect(() => {

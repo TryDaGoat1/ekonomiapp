@@ -1,5 +1,14 @@
 # Status
 
+## Testat och fungerar (0.8)
+- 104 enhetstester gröna (nytt: försörjningsmix täcker behovet, rutter via sund och stängda sund, embargo sänker
+  täckningen, villiga leverantörer inom kapacitet och 100 %, förhandling ger avtal, embargo kan förhandlas bort,
+  svensk och engelsk fritext tolkas, rida ut ger följder och nödlager skjuter upp dem, 1–3 kriser per år under sex år).
+- Webbläsartest 1280 px och 390 px gröna. Manuellt i båda bredderna: kris kommer, krisrummet öppnas, köp av en
+  villig leverantör, förhandling på svenska som ger avtal, leverantören läggs till och täckningen når 100 %.
+- Inte testat: kriser för länder med mycket små ekonomier eller ovanliga hamnlägen; rutterna är förenklade
+  (raka linjer mellan sund).
+
 ## Testat och fungerar (0.7.1)
 - 94 enhetstester gröna (nytt: vägfärgen byter till grön/svart när den smälter in, årskrönika på nyårsdagen).
 - Webbläsartest 1280 px och 390 px gröna. Manuellt: grön väg inom Sverige, röd väg och målring vid anfall från

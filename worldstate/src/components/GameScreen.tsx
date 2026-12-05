@@ -8,6 +8,8 @@ import { Icon, IconButton, cx } from "@/ui/primitives";
 import AdvisorPanel from "./AdvisorPanel";
 import BreakingNews from "./BreakingNews";
 import WorldHeadline from "./WorldHeadline";
+import { CrisisBanner, CrisisPrompt, CrisisRoom, NegotiationChat } from "./Crisis";
+import { crisisMapData } from "@/map/crisisMap";
 import { loadSettings } from "./SettingsForm";
 import DilemmaModal from "./DilemmaModal";
 import ArmyModal from "./ArmyModal";
@@ -56,6 +58,9 @@ export default function GameScreen() {
   const g = useGame();
   const [legend, setLegend] = useState<LegendItem[]>([]);
   const w = g.world;
+  const room = g.crisisRoom;
+  const roomCrisis = room ? w?.crises?.find((c) => c.id === room.id) : undefined;
+  const crisisMap = w && room && roomCrisis ? crisisMapData(w, roomCrisis, room.resource, g.selected) : null;
   if (!w) return null;
   const sheetTitle = { country: t("panel.country"), advisor: t("panel.advisor"), news: t("panel.news"), menu: t("panel.menu") };
 
@@ -63,16 +68,19 @@ export default function GameScreen() {
     <div className="flex h-dvh flex-col overflow-hidden bg-bg">
       <TopBar />
       <div className="flex min-h-0 flex-1">
-        {g.panels.left ? (
+        {g.panels.left && !room ? (
           <aside className="hidden w-[320px] shrink-0 flex-col border-r border-line bg-panel lg:flex"><CountryPanel onCollapse={() => g.togglePanel("left")} /></aside>
         ) : <Rail side="left" label={t("panel.country")} icon="flag" onClick={() => g.togglePanel("left")} />}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative min-h-0 flex-1">
-            <MapView world={w} rev={g.rev} projection={g.projection} mode={g.mapMode} focus={g.focus ?? w.playerId} perspective={g.perspective}
+            <MapView world={w} rev={g.rev} projection={g.projection} crisis={crisisMap} mode={g.mapMode} focus={g.focus ?? w.playerId} perspective={g.perspective}
               selected={g.selected} highlight={g.highlight} onSelect={(id) => { g.select(id); if (id && g.mapMode === "diplomatic") g.setFocus(id); }}
               flyTo={g.fly?.id} flyKey={g.fly?.n} onLegend={setLegend}
               onArmy={g.showArmy} armyId={g.armyId} moveArmy={g.moveArmy} onProvincePick={g.pickProvince} />
-            <MapModeBar legend={legend} />
+            {!crisisMap && <MapModeBar legend={legend} />}
+            {crisisMap && <MapModeBar legend={crisisMap.legend} />}
+            <CrisisBanner />
+            <CrisisRoom />
           </div>
           {g.panels.bottom ? (
             <section className="hidden h-[210px] shrink-0 flex-col border-t border-line bg-panel lg:flex"><NewsPanel onCollapse={() => g.togglePanel("bottom")} /></section>
@@ -82,7 +90,7 @@ export default function GameScreen() {
             </button>
           )}
         </div>
-        {g.panels.right ? (
+        {g.panels.right && !room ? (
           <aside className="hidden w-[380px] shrink-0 flex-col border-l border-line bg-panel lg:flex"><AdvisorPanel onCollapse={() => g.togglePanel("right")} /></aside>
         ) : <Rail side="right" label={t("panel.advisor")} icon="chat" onClick={() => g.togglePanel("right")} badge={g.unread} />}
       </div>
@@ -110,8 +118,10 @@ export default function GameScreen() {
       )}
       {g.newsDetail && <NewsDetail />}
       <WorldHeadline />
+      <CrisisPrompt />
+      <NegotiationChat />
       <BreakingNews />
-      <DilemmaModal />
+      {!room && !g.crisisPrompt && <DilemmaModal />}
       <ArmyModal />
       {g.menuOpen && <GameMenu />}
     </div>

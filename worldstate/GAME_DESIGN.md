@@ -68,5 +68,13 @@ handelsavtal, rymdbragder, fyndigheter, toppmöten, cyberattacker, regeringskris
 vapenaffärer och vapenprov. Ingen sjukdom/pandemi. Stora världshändelser som inte rör oss visas som en ruta utan paus,
 högst en per 35 dagar; det som rör oss går till rådgivaren.
 
+## Försörjningskriser
+Spelaren har försörjningslinjer för olja, gas, spannmål och halvledare (andel av behovet per exportland).
+Linjerna går som sjövägar genom sund. Ungefär 1–2 gånger per år (högst 3, minst 75 dagar emellan) stoppar ett land
+exporten, ett sund stängs, skörden slår fel eller chipsfabriker stannar. Spelaren väljer: rida ut (dyrt, brist),
+nödlager (60 dagar) eller krisrummet: lägga om försörjningen på kriskartan och förhandla i fri text med länder som
+inte vill sälja. Varje land kan leverera en begränsad andel; länder värderar erbjudanden efter sina behov.
+Brist ger följder varje månad. Allt ligger i `supply.ts`, `crises.ts` och `talks.ts`.
+
 ## Ingen spelifiering
 Inga poäng, nivåer eller belöningar – bara konsekvenser i världen.

@@ -20,6 +20,7 @@ const VOCAB = [
   "army", "armies", "troops", "rename", "recruit", "merge", "split", "disband", "frontline", "closer", "towards", "capital",
   "spies", "espionage", "sabotage", "propaganda", "cyberattack", "intelligence", "concessions", "airstrike", "bomb", "white",
   "invite", "exercise", "coalition", "create", "found", "establish", "members", "abbreviation", "called", "named",
+  "request", "reinforcements", "ammunition", "equipment", "soldiers", "positions", "deployments", "share", "help",
 ];
 
 /** Svenska ord och fraser → engelska motsvarigheter (enkla, ordvisa). */
@@ -32,6 +33,8 @@ const SV: [RegExp, string][] = [
   [/\berkänn\w*/g, "recognize"], [/\bfördöm\w*/g, "condemn"], [/\banfall\w*/g, "attack"], [/\binvader\w*/g, "invade"],
   [/\bmobiliser\w*/g, "mobilize"], [/\boffensiv\w*/g, "offensive"], [/\bförsvar\w*/g, "defense"], [/\bmed\b/g, "with"], [/\bmot\b/g, "against"],
   [/\bgå med i\b/g, "join"], [/\blämna\b/g, "leave"], [/\bgå ur\b/g, "leave"], [/\bbistånd\w*/g, "aid"], [/\bhjälp\w*/g, "help"],
+  [/\bber? (\S+ )?om\b/g, "ask $1for"], [/\bmilitär\w*/g, "military"], [/\bvisa\b/g, "show"], [/\bfå se\b/g, "see"], [/\bposition\w*/g, "positions"],
+  [/\bsoldat\w*/g, "soldiers"], [/\bförstärkning\w*/g, "reinforcements"], [/\bunderrättelse\w*/g, "intelligence"], [/\boss\b/g, "us"],
   [/\bstatsbesök\w*/g, "state visit"], [/\bbesök\w*/g, "visit"], [/\bvår\w*\b/g, "our"], [/\bgör\b/g, "make"], [/\bläge\w*/g, "situation"],
   [/\bmin(a)?\b/g, "my"], [/\b(rösta\w*|omröstning\w*)/g, "vote"], [/\bbjud(a)? in\b/g, "invite"], [/\butesl\w*/g, "expel"], [/(?<=\s)övning\S*/g, "exercise"],
   [/\barmé(n|er|erna)?\b/g, "army"], [/\btrupp\w*/g, "troops"], [/\bflytta\w*/g, "move"], [/\bnärmare\b/g, "closer"], [/\bgräns(en|er)?\b/g, "border"],

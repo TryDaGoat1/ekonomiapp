@@ -2,6 +2,7 @@
 /** Arméfönster: statistik, namnbyte och order (flytta via kartan, hållning, generalstab, dela, slå ihop, upplösa). */
 import { useState } from "react";
 import { armyDays, armyPower, enemies, frontProvinces, isIntel, placeName } from "@/engine/armies";
+import { battlesFor, supplyOf } from "@/engine/combat";
 import { formatDate } from "@/engine/date";
 import { capitalProvince, PROVINCE } from "@/engine/provinces";
 import type { Army } from "@/engine/types";
@@ -29,6 +30,9 @@ export default function ArmyModal() {
   const nearby = own ? w.armies.filter((x) => x.owner === a.owner && x !== a && (x.location === a.location || PROVINCE[a.location].n.includes(x.location))) : [];
   const dest = a.path?.length ? (a.target ?? a.path.at(-1)!).replace("~", "") : null;
   const enemy = !own && enemies(w, w.playerId, a.owner);
+  const fight = a.battle ? battlesFor(w, a.owner).find((b) => b.pid === a.battle!.pid) : undefined;
+  const outlook = fight ? (fight.attackers.includes(a) ? fight.odds : 1 - fight.odds) : null;
+  const fatigue = a.fatigue ?? 0, supply = supplyOf(w, a);
   const approx = (v: number) => (v >= 100 ? Math.round(v / 50) * 50 : v >= 20 ? Math.round(v / 10) * 10 : Math.round(v));
 
   return (
@@ -48,14 +52,21 @@ export default function ArmyModal() {
           <Stat k="Combat power" v={known ? String(Math.round(armyPower(w, a))) : "Unknown"} />
           <Stat k="Order" v={STANCE_LABEL[a.stance]} />
           <Stat k="Battles won / lost" v={`${a.record?.[0] ?? 0} / ${a.record?.[1] ?? 0}`} />
-          <Stat k="Status" v={dest ? `Moving to ${placeName(dest)} (${Math.max(1, armyDays(a))} d)` : (a.dug ?? 0) > 10 ? `Dug in (${a.dug} d)` : "Stationary"} />
+          <Stat k="Status" v={a.battle ? `In battle at ${placeName(a.battle.pid)} (day ${a.battle.day})` : dest ? `Moving to ${placeName(dest)} (${Math.max(1, armyDays(a))} d)` : (a.dug ?? 0) > 10 ? `Dug in (${a.dug} d)` : "Stationary"} />
           <Stat k="Raised" v={formatDate(a.created)} />
+          {known && <Stat k="Condition" v={fatigue < 25 ? "Fresh" : fatigue < 60 ? "Tired" : "Exhausted"} />}
+          {known && <Stat k="Supply" v={supply >= 80 ? "Good" : supply >= 55 ? "Strained" : "Poor"} />}
         </dl>
         {known && (
           <div className="grid grid-cols-2 gap-4 text-xs">
             <div><div className="mb-1 flex justify-between text-ink-3"><span>Morale</span><span className="tabular">{Math.round(a.morale)}</span></div><Meter value={a.morale} tone={a.morale < 30 ? "danger" : a.morale < 50 ? "warn" : "ok"} /></div>
-            <div><div className="mb-1 flex justify-between text-ink-3"><span>Experience</span><span className="tabular">{Math.round(a.experience)}</span></div><Meter value={a.experience} /></div>
+            <div><div className="mb-1 flex justify-between text-ink-3"><span>Experience</span><span className="tabular">{Math.round(a.experience)}</span></div><Meter value={a.experience} tone="accent" /></div>
           </div>
+        )}
+        {outlook !== null && known && (
+          <p className="rounded-sm border border-line px-2 py-1.5 text-xs text-ink-2" data-testid="battle-outlook">
+            Battle outlook: <span className={outlook >= 0.6 ? "text-ok" : outlook >= 0.4 ? "text-ink" : "!text-danger"}>{outlook >= 0.6 ? "favorable" : outlook >= 0.4 ? "even" : "unfavorable"}</span>. The fight goes on until one side breaks.
+          </p>
         )}
         {!known && <p className="text-xs text-ink-3">Send spies to gather intelligence for exact figures.</p>}
 
@@ -67,7 +78,7 @@ export default function ArmyModal() {
                 <Button variant="primary" className="!py-1 text-xs" onClick={() => g.startMove(a.id)}>Move (click map)</Button>
                 {nearestFront && <Button className="!py-1 text-xs" onClick={() => act(`Send ${a.name} to the front`, { type: "army_move", army: a.id, to: nearestFront })}>To the front</Button>}
                 {cap && cap !== a.location && <Button className="!py-1 text-xs" onClick={() => act(`Return ${a.name} to the capital`, { type: "army_move", army: a.id, to: cap })}>To the capital</Button>}
-                {dest && <Button className="!py-1 text-xs" onClick={() => act(`Halt ${a.name}`, { type: "army_order", army: a.id, hold: true })}>Halt</Button>}
+                {dest && <Button className="!py-1 text-xs" onClick={() => act(`Halt ${a.name}`, { type: "army_order", army: a.id, hold: true })}>{a.battle ? "Break off attack" : "Halt"}</Button>}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(Object.keys(STANCE_LABEL) as Army["stance"][]).map((s) => (

@@ -2,6 +2,7 @@
  * Motoråtgärder: det enda sättet att ändra spelvärlden.
  * AI-svar (mock eller riktig modell) översätts till dessa, valideras med Zod och regler, och appliceras här.
  */
+import { requestAid, requestIntel } from "./aid";
 import { airStrike, armyDisband, armyMerge, armyMove, armyOrder, armyRecruit, armySplit, createMovement, peaceOffer, spyOp } from "./ops";
 import { castVote, startVote } from "./alliances";
 import { z } from "zod";
@@ -50,6 +51,8 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("army_merge"), army: z.string(), into: z.string() }),
     z.object({ type: z.literal("army_split"), army: z.string() }),
     z.object({ type: z.literal("army_disband"), army: z.string() }),
+    z.object({ type: z.literal("request_aid"), from: Id, to: Id, kind: z.enum(["any", "weapons", "troops", "intel"]).optional() }),
+    z.object({ type: z.literal("request_intel"), from: Id, to: Id }),
     z.object({ type: z.literal("spy_op"), from: Id, to: Id, op: z.enum(["intel", "sabotage", "unrest", "propaganda", "steal_tech", "cyber"]) }),
     z.object({ type: z.literal("air_strike"), from: Id, to: Id }),
     z.object({ type: z.literal("peace_offer"), from: Id, to: Id, terms: z.enum(["white", "status_quo", "demand", "concede"]) }),
@@ -87,6 +90,8 @@ export type EngineAction =
   | { type: "army_merge"; army: string; into: string }
   | { type: "army_split"; army: string }
   | { type: "army_disband"; army: string }
+  | { type: "request_aid"; from: string; to: string; kind?: import("./aid").AidKind }
+  | { type: "request_intel"; from: string; to: string }
   | { type: "spy_op"; from: string; to: string; op: "intel" | "sabotage" | "unrest" | "propaganda" | "steal_tech" | "cyber" }
   | { type: "air_strike"; from: string; to: string }
   | { type: "peace_offer"; from: string; to: string; terms: "white" | "status_quo" | "demand" | "concede" }
@@ -253,6 +258,8 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
     case "army_merge": return armyMerge(w, a.army, a.into);
     case "army_split": return armySplit(w, a.army);
     case "army_disband": return armyDisband(w, a.army);
+    case "request_aid": return requestAid(w, a.from, a.to, a.kind);
+    case "request_intel": return requestIntel(w, a.from, a.to);
     case "spy_op": return spyOp(w, a.from, a.to, a.op);
     case "air_strike": return airStrike(w, a.from, a.to);
     case "peace_offer": return peaceOffer(w, a.from, a.to, a.terms);

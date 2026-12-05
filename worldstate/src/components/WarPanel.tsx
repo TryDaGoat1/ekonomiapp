@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { playerAlliances } from "@/engine/alliances";
 import { armyDays, frontProvinces, isIntel, placeName } from "@/engine/armies";
+import { battlesFor } from "@/engine/combat";
 import { formatDate } from "@/engine/date";
 import { PEACE_TERMS, peaceAppraisal, SPY_OPS, type PeaceTerms, type SpyOp } from "@/engine/ops";
 import { sideOf, sidePower, warScore } from "@/engine/war";
@@ -44,6 +45,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
   const lost = Object.entries(w.occupied).filter(([pid, c]) => w.provinceOwner[pid] === p && foes.includes(c)).length;
   const alliances = playerAlliances(w).filter((t) => t.type === "defense" && !t.members.includes(E));
   const openVote = (tid: string) => (w.votes ?? []).some((v) => v.status === "open" && v.treatyId === tid && v.kind === "war" && v.target === E);
+  const battles = battlesFor(w, p).filter((b) => [...b.attackers, ...b.defenders].some((x) => foes.includes(x.owner)) || foes.includes(w.occupied[b.pid] ?? ""));
   const news = w.news.filter((n) => n.category === "conflict" && n.countries.some((c) => foes.includes(c)) && n.countries.includes(p)).slice(0, 5);
 
   return (
@@ -83,6 +85,27 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
         <Button className="!py-1 text-xs" onClick={() => void g.send(`/act ${JSON.stringify({ label: "All armies under general staff command", actions: mine.map((a) => ({ type: "army_order", army: a.id, auto: true })) })}`)}>All armies to general staff</Button>
       </Section>
 
+      {!!battles.length && (
+        <div>
+          <div className="label mb-1.5">Battles</div>
+          <ul className="space-y-1" data-testid="battle-list">
+            {battles.map((b) => {
+              const ours = b.attackers.some((x) => x.owner === p || friends.includes(x.owner));
+              const odds = ours ? b.odds : 1 - b.odds;
+              const lead = [...b.attackers, ...b.defenders].find((x) => x.owner === p);
+              return (
+                <li key={b.pid}>
+                  <button disabled={!lead} onClick={() => lead && g.showArmy(lead.id)} className="flex w-full items-center gap-2 rounded-sm border border-line px-2 py-1.5 text-left text-xs enabled:hover:border-line-strong">
+                    <span className="min-w-0 flex-1 truncate text-ink"><span className="font-medium">{placeName(b.pid)}</span> <span className="text-ink-3">· {ours ? "we attack" : "we defend"} · day {b.day}</span></span>
+                    <span className={cx("shrink-0", odds >= 0.6 ? "text-ok" : odds >= 0.4 ? "text-ink-2" : "!text-danger")}>{odds >= 0.6 ? "Favorable" : odds >= 0.4 ? "Even" : "Unfavorable"}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       <div>
         <div className="label mb-1.5">Our armies</div>
         <ul className="space-y-1">
@@ -91,7 +114,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
               <button onClick={() => g.showArmy(a.id)} className="flex w-full items-center gap-2 rounded-sm border border-line px-2 py-1.5 text-left text-xs hover:border-line-strong" data-testid="war-army">
                 <span className="font-medium text-ink">{a.name}</span>
                 <span className="tabular text-ink-2">{Math.round(a.size)}k</span>
-                <span className="min-w-0 flex-1 truncate text-ink-3">{a.path?.length ? `→ ${placeName((a.target ?? a.path.at(-1)!).replace("~", ""))} (${armyDays(a)} d)` : placeName(a.location)}</span>
+                <span className="min-w-0 flex-1 truncate text-ink-3">{a.battle ? `fighting at ${placeName(a.battle.pid)} (day ${a.battle.day})` : a.path?.length ? `→ ${placeName((a.target ?? a.path.at(-1)!).replace("~", ""))} (${armyDays(a)} d)` : placeName(a.location)}</span>
                 <span className={cx("tabular", a.morale < 35 ? "!text-danger" : "text-ink-3")}>m{Math.round(a.morale)}</span>
               </button>
             </li>
@@ -113,6 +136,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
 
       <Section title="Military operations">
         <Button className="!py-1 text-xs" onClick={() => act(`Air strikes on ${w.countries[E]?.name}`, { type: "air_strike", from: p, to: E })}>Air strike</Button>
+        <Button className="!py-1 text-xs" onClick={() => void g.send("Ask for military help")}>Request military help</Button>
         {alliances.map((t) => (
           <Button key={t.id} className="!py-1 text-xs" disabled={openVote(t.id)} onClick={() => act(`Ask ${t.short} to join the war`, { type: "alliance_vote", treatyId: t.id, proposer: p, kind: "war", target: E })}>
             {openVote(t.id) ? `${t.short} vote open` : `Call on ${t.short} for help`}

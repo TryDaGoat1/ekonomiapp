@@ -1,5 +1,13 @@
 # Status
 
+## Testat och fungerar (0.5)
+- 79 enhetstester gröna (nytt: dolda stridsvärden, befrielse av ockuperad provins genom att gå dit – slaget pågår i
+  flera dagar tills en sida bryts, misslyckat anfall stoppas, väg genom fiendehållen mark, vapenhjälp och avslag,
+  arméinsyn efter förfrågan, "Ask the EU for military help" och "Be Polen om vapen", migrering av dolda värden).
+- Webbläsartest 1280 px och 390 px: arméflaggor står still under panorering (0 px avvikelse), krigsfliken med slag.
+- Stickprov: AI mot AI i Ryssland–Ukraina blir ett jämnt krig med vapenvila efter ~8 månader; en passiv spelare som
+  Ukraina förlorar mark under året. 5 år globalt: 1,0–1,5 ms per speldag, ~400 arméer.
+
 ## Testat och fungerar (0.4)
 - 70 enhetstester gröna (nytt: arméer via rådgivaren på engelska och svenska, förflyttning till gränsen, namnbyte,
   dela/rekrytera, inget intåg i neutrala länder, anfall i krig, samtalsminne och kontrollfråga, "them", följdorder,

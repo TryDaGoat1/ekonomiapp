@@ -5,7 +5,6 @@ import { controllerOf, PROVINCE } from "@/engine/provinces";
 import { hasSanction, isAtWar } from "@/engine/relations";
 import { advanceDay } from "@/engine/simulation";
 import { migrate } from "@/storage/saves";
-import { visibleArmies } from "@/engine/armies";
 import { runDecision } from "./service";
 
 const adv = (r: Awaited<ReturnType<typeof runDecision>>) => r.messages.find((m) => m.role === "advisor")!;
@@ -58,19 +57,6 @@ describe("arméer via rådgivaren", () => {
     const r = await runDecision(w, `Move ${a.name} to Crimea`);
     expect(adv(r).meta?.verdict).toBe("executed");
     expect(a.path!.length).toBeGreaterThan(0);
-  });
-});
-
-describe("synliga arméer på kartan", () => {
-  test("egna, allierades och främmande på vår mark syns; övriga döljs", () => {
-    const w = createWorld("NOR", 1);
-    const shown = new Set(visibleArmies(w).map((a) => a.owner));
-    expect(shown.has("NOR")).toBe(true);
-    expect(shown.has("USA")).toBe(true); // Nato
-    expect(shown.has("CHN")).toBe(false);
-    const cn = w.armies.find((a) => a.owner === "CHN")!;
-    cn.location = w.armies.find((a) => a.owner === "NOR")!.location;
-    expect(visibleArmies(w).includes(cn)).toBe(true);
   });
 });
 

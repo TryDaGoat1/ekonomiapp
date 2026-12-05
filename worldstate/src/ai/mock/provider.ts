@@ -17,6 +17,7 @@ import { buildContext } from "../context";
 import { lastWithTargets, mentions } from "../memory";
 import { airStrike, armyOrder as armyOrderIntent, peaceTerms, regionIndependence, spy, SPY_RE, STRIKE_RE } from "./military";
 import { findArmy } from "@/engine/armies";
+import { aidRequest, intelRequest, wantsAid, wantsIntel } from "./aid";
 import { allMovements } from "@/engine/separatism";
 import { parentOf } from "@/engine/separatism";
 import { sideOf, sidePower, warScore } from "@/engine/war";
@@ -75,6 +76,8 @@ export const mockProvider: AIProvider = {
 
 const PRONOUN = /\b(them|they|their|theirs|there|that country|this country|same country|those guys|the enemy)\b/;
 function route(c: Ctx): R {
+  if (wantsAid(c)) return aidRequest(c);
+  if (wantsIntel(c)) return intelRequest(c);
   const ally = allianceRouting(c);
   if (ally) return ally;
   if (wantsArmy(c)) { const r = armyOrderIntent(c); if (r) return r; }

@@ -10,7 +10,8 @@ import { isAtWar } from "./relations";
 import { chance, nextRandom } from "./rng";
 import { newId } from "./scenario";
 import { militaryStrength } from "./stats";
-import { captureProvince, sideOf } from "./war";
+import { sideOf } from "./war";
+import { defenseStrength, fieldStrength, fightDay, seedHidden, supplyOf } from "./combat";
 import type { Army, CountryId, War, WorldState } from "./types";
 
 // ---------- Städer ----------
@@ -42,11 +43,9 @@ export function troopTarget(w: WorldState, id: CountryId): number {
   return Math.max(2, c.stats.population * (1.6 + c.stats.readiness / 30) * (0.35 + ms / 110) * mobilized);
 }
 
+/** Stridsvärde (soldater × dolda och synliga faktorer), se combat.ts. */
 export function armyPower(w: WorldState, a: Army): number {
-  const c = w.countries[a.owner];
-  const tech = 0.6 + (c?.stats.tech ?? 50) / 200;
-  const dug = a.stance === "defend" ? 1 + Math.min(a.dug ?? 0, 30) / 60 : 1;
-  return a.size * (0.4 + a.morale / 160) * (0.7 + a.experience / 250) * tech * dug;
+  return fieldStrength(w, a);
 }
 
 export function armiesByProvince(w: WorldState): Record<string, Army[]> {
@@ -91,6 +90,9 @@ export function findPath(w: WorldState, owner: CountryId, from: string, to: stri
       q.push(n);
     }
   }
+  // Genom fiendehållen mark (t.ex. för att befria ockuperade provinser): varje steg blir ett slag.
+  const through = hostilePath(w, owner, from, to, Math.min(maxSteps, 60));
+  if (through) return through;
   // Sjöväg: till närmaste egna kustprovins och därifrån över havet.
   if (!PROVINCE[to].coastal) return null;
   const coast = Object.keys(prev).filter((p) => PROVINCE[p].coastal);
@@ -100,6 +102,27 @@ export function findPath(w: WorldState, owner: CountryId, from: string, to: stri
   const path: string[] = [];
   for (let p = port; p !== from; p = prev[p]) path.unshift(p);
   return [...path, `~${to}`];
+}
+
+function hostilePath(w: WorldState, owner: CountryId, from: string, to: string, maxSteps: number): string[] | null {
+  const prev: Record<string, string> = { [from]: "" };
+  const q = [from];
+  while (q.length) {
+    const cur = q.shift()!;
+    for (const n of PROVINCE[cur].n) {
+      if (n in prev) continue;
+      const c = controllerOf(w, n);
+      if (!friendly(w, owner, c) && !(c && enemies(w, owner, c))) continue;
+      prev[n] = cur;
+      if (n === to) {
+        const path = [n];
+        for (let p = cur; p !== from; p = prev[p]) path.unshift(p);
+        return path.length <= maxSteps ? path : null;
+      }
+      q.push(n);
+    }
+  }
+  return null;
 }
 
 // ---------- Skapande ----------
@@ -121,6 +144,7 @@ function garrisonSites(w: WorldState, id: CountryId): string[] {
 export function createArmy(w: WorldState, owner: CountryId, size: number, location: string, name?: string): Army {
   const a: Army = { id: newId(w, "army"), owner, name: name ?? nextArmyName(w, owner), size: Math.max(1, Math.round(size * 10) / 10),
     morale: 70, experience: 10, location, stance: "defend", auto: true, dug: 0, created: w.date, record: [0, 0] };
+  seedHidden(w, a);
   (w.armies ??= []).push(a);
   return a;
 }
@@ -179,49 +203,10 @@ function retreat(w: WorldState, a: Army): boolean {
   return false;
 }
 
-let lastBattleNews = "";
-function battle(w: WorldState, a: Army, pid: string, war: War, byProv: Record<string, Army[]>) {
-  const ctrl = controllerOf(w, pid)!;
-  const side = sideOf(war, a.owner) as 0 | 1;
-  const defenders = [...(byProv[pid] ?? []), ...PROVINCE[pid].n.flatMap((n) => byProv[n] ?? []).filter((x) => x.location !== pid)]
-    .filter((x) => enemies(w, x.owner, a.owner));
-  const dc = w.countries[ctrl];
-  const garrison = (3 + PROVINCE[pid].w * 1.5 + troopTarget(w, ctrl) * 0.05) * (0.6 + (dc?.stats.tech ?? 50) / 200) * (0.5 + (dc?.stats.readiness ?? 50) / 100);
-  const def = garrison + defenders.reduce((s, x) => s + armyPower(w, x) * (x.location === pid ? 1.2 : 0.5), 0);
-  // Försörjning: en framstöt som är omringad av fiendeland tappar kraft.
-  const nb = PROVINCE[pid].n;
-  const supply = 0.45 + 0.55 * (nb.filter((n) => friendly(w, a.owner, controllerOf(w, n))).length / Math.max(1, nb.length));
-  const att = armyPower(w, a) * supply * (war.stance?.[a.owner] === "offensive" ? 1.15 : 1);
-  const p = Math.min(0.8, att ** 1.5 / (att ** 1.5 + def ** 1.5));
-  // Förluster varje stridsdag.
-  a.size *= 1 - (0.004 + 0.01 * (def / (att + def))) * (0.5 + nextRandom(w));
-  for (const x of defenders) x.size *= 1 - (0.003 + 0.008 * p) * (0.5 + nextRandom(w));
-  a.morale = Math.max(0, a.morale - 0.6);
-  war.casualties = (war.casualties ?? 0) + 0.05 + nextRandom(w) * 0.1;
-  if (!chance(w, 0.045)) return;
-  const player = a.owner === w.playerId || ctrl === w.playerId;
-  if (chance(w, p)) {
-    captureProvince(w, war, side, pid, a.owner, false);
-    a.location = pid; a.path = (a.path ?? []).slice(1); a.progress = -5; a.dug = 0; // vila och omgruppering
-    a.experience = Math.min(100, a.experience + 4); a.morale = Math.min(95, a.morale + 6);
-    a.record = [(a.record?.[0] ?? 0) + 1, a.record?.[1] ?? 0];
-    for (const x of byProv[pid] ?? []) if (enemies(w, x.owner, a.owner)) { x.record = [x.record?.[0] ?? 0, (x.record?.[1] ?? 0) + 1]; }
-    if (player && lastBattleNews !== w.date + pid) {
-      lastBattleNews = w.date + pid;
-      addNews(w, { headline: `${nm(w, a.owner)}'s ${a.name} takes ${placeName(pid)}`, body: `After heavy fighting, ${a.name} (${Math.round(a.size)}k troops) captured ${placeName(pid)} from ${nm(w, ctrl)}.`, countries: [a.owner, ctrl], category: "conflict", importance: 2 });
-    }
-  } else if (chance(w, 0.5)) {
-    a.path = []; a.progress = 0; a.morale = Math.max(0, a.morale - 12); a.target = undefined;
-    a.record = [a.record?.[0] ?? 0, (a.record?.[1] ?? 0) + 1];
-    a.experience = Math.min(100, a.experience + 2);
-    if (player) addNews(w, { headline: `${nm(w, a.owner)}'s ${a.name} repulsed at ${placeName(pid)}`, body: `${a.name} failed to break through the defenses of ${nm(w, ctrl)} and has halted its advance.`, countries: [a.owner, ctrl], category: "conflict", importance: 2 });
-  }
-}
-
 export function processArmies(w: WorldState) {
   if (!w.armies) return;
   w.armies = w.armies.filter((a) => w.countries[a.owner]?.alive && a.size >= 0.3);
-  const byProv = armiesByProvince(w);
+  const attacks: Record<string, { pid: string; war: War; list: Army[] }> = {};
   for (const a of [...w.armies]) {
     // Ockuperad position → reträtt eller förintelse.
     if (!friendly(w, a.owner, controllerOf(w, a.location))) {
@@ -234,25 +219,46 @@ export function processArmies(w: WorldState) {
     }
     const next = a.path?.[0];
     if (!next) {
-      a.dug = Math.min(60, (a.dug ?? 0) + 1);
-      a.morale = Math.min(isAtWar(w, a.owner) ? 80 : 85, a.morale + 0.35);
+      a.battle = undefined;
+      rest(w, a);
       continue;
     }
     const naval = next.startsWith("~");
     const pid = naval ? next.slice(1) : next;
     const ctrl = controllerOf(w, pid);
     if (friendly(w, a.owner, ctrl)) {
+      a.battle = undefined;
       a.progress = (a.progress ?? 0) + 1;
+      a.fatigue = Math.min(100, (a.fatigue ?? 0) + 0.8);
       if (a.progress >= (naval ? 8 : 2)) { a.location = pid; a.path!.shift(); a.progress = 0; a.dug = 0; if (!a.path!.length) a.target = undefined; }
       continue;
     }
     const war = ctrl ? enemies(w, a.owner, ctrl) : undefined;
-    if (!war) { a.path = []; a.target = undefined; continue; }
+    if (!war) { a.path = []; a.target = undefined; a.battle = undefined; continue; }
     if (naval) a.morale = Math.max(0, a.morale - 0.5);
-    battle(w, a, pid, war, byProv);
+    if ((a.progress ?? 0) < 0) { a.progress! += 1; continue; } // vila efter erövring
+    const key = `${pid}|${war.id}|${sideOf(war, a.owner)}`;
+    (attacks[key] ??= { pid, war, list: [] }).list.push(a);
   }
+  for (const k in attacks) {
+    const g = attacks[k];
+    const live = g.list.filter((a) => w.armies.includes(a));
+    if (live.length && w.wars.includes(g.war)) fightDay(w, g.pid, live, g.war, (a) => retreat(w, a));
+  }
+  if (w.garrisons) for (const pid in w.garrisons) if (!w.armies.some((a) => a.battle?.pid === pid)) delete w.garrisons[pid];
   if (dayOfMonth(w.date) === 1) monthlyArmies(w);
   if (dayOfMonth(w.date) % 7 === 3) generalStaff(w);
+}
+
+/** Vila: förskansning, återhämtad moral (lägre tak i långa krig) och minskad trötthet. */
+function rest(w: WorldState, a: Army) {
+  a.dug = Math.min(60, (a.dug ?? 0) + 1);
+  a.fatigue = Math.max(0, (a.fatigue ?? 0) - 3);
+  const war = w.wars.find((x) => sideOf(x, a.owner) >= 0);
+  const ex = war ? (war.exhaustion?.[sideOf(war, a.owner) as 0 | 1] ?? 0) : 0;
+  const cap = war ? Math.max(45, 82 - ex * 0.35) : 85;
+  if (a.morale < cap) a.morale = Math.min(cap, a.morale + 0.35 * (supplyOf(w, a) / 100));
+  a.aid = a.aid ? Math.max(0, a.aid - 0.05) : a.aid;
 }
 
 /** Förstärkningar mot målstyrkan; länder utan armé får en ny vid huvudstaden. */
@@ -286,7 +292,6 @@ export function frontProvinces(w: WorldState, owner: CountryId, war: War): strin
 
 /** Generalstaben: automatiska arméer flyttas till fronten och anfaller när läget är gynnsamt. */
 function generalStaff(w: WorldState) {
-  const byProv = armiesByProvince(w);
   const fronts: Record<string, string[]> = {};
   for (const a of w.armies) {
     if (!a.auto || a.path?.length) continue;
@@ -310,9 +315,10 @@ function generalStaff(w: WorldState) {
       if (!offensive) { a.stance = a.owner === w.playerId ? a.stance : "defend"; continue; }
       const targets = PROVINCE[a.location].n.filter((n) => { const ctrl = controllerOf(w, n); return ctrl && enemies(w, a.owner, ctrl); });
       if (!targets.length) continue;
-      const weakest = targets.map((t) => ({ t, d: (byProv[t] ?? []).reduce((s, x) => s + armyPower(w, x), 0) + PROVINCE[t].w * 2 }))
+      // Befria egen mark först, annars svagaste fiendeprovinsen.
+      const best = targets.map((t) => ({ t, d: defenseStrength(w, t, a.owner) * (w.provinceOwner[t] === a.owner ? 0.6 : 1) }))
         .sort((x, y) => x.d - y.d)[0];
-      if (armyPower(w, a) > weakest.d * (a.owner === w.playerId ? 1 : 1.3) && a.morale > 35) { a.path = [weakest.t]; a.progress = 0; if (a.owner !== w.playerId) a.stance = "attack"; }
+      if (armyPower(w, a) > best.d * (a.owner === w.playerId ? 1 : 1.4) && a.morale > 45 && (a.fatigue ?? 0) < 60) { a.path = [best.t]; a.progress = 0; if (a.owner !== w.playerId) a.stance = "attack"; }
       continue;
     }
     // Till närmaste frontprovins (BFS på vänligt område), sprid ut arméerna.
@@ -362,9 +368,8 @@ export function armyDays(a: Army): number {
 export const isIntel = (w: WorldState, from: CountryId, to: CountryId) => (w.intel?.[`${from}>${to}`] ?? "") >= w.date;
 export const intelUntil = (w: WorldState, days: number) => addDays(w.date, days);
 
-/** Arméer som visas på kartan: egna, allierades (försvars- eller integrationsavtal) och främmande trupper på vår mark. */
+/** Arméer som visas på kartan: egna, främmande trupper på vår mark och länder vi har insyn i (delad underrättelse eller spioner). */
 export function visibleArmies(w: WorldState, keep?: string | null): Army[] {
   const p = w.playerId;
-  const allies = new Set(w.treaties.filter((t) => t.active && t.members.includes(p) && (t.type === "defense" || t.type === "integration")).flatMap((t) => t.members));
-  return (w.armies ?? []).filter((a) => a.owner === p || allies.has(a.owner) || w.provinceOwner[a.location] === p || a.id === keep);
+  return (w.armies ?? []).filter((a) => a.owner === p || w.provinceOwner[a.location] === p || isIntel(w, p, a.owner) || a.id === keep);
 }

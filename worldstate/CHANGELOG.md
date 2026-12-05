@@ -1,5 +1,19 @@
 # Ändringslogg
 
+## 0.5.0 – 2026-12-05
+- **Nytt stridssystem**: slag pågår dag för dag tills en sida bryts. Utfallet beror på soldater, moral och
+  erfarenhet (synliga) och på dolda värden: utbildning (efter ländernas verkliga stridsduglighet), utrustning
+  (rikedom, teknik, slitage av långt krig, vapenhjälp), befälets skicklighet, trötthet, försörjningslinjer,
+  förskansning, städer och hemmaplan. Försvar är starkare än anfall; befrielse av egen mark ger ett tillägg.
+- **Ta tillbaka mark**: skicka en armé till en ockuperad provins – den marscherar dit (även genom fiendehållen mark)
+  och slåss mot de trupper som står där tills någon vinner.
+- **Be om hjälp**: "Ask the EU for military help", "Ask Poland for weapons", "Request troops from the US" (svenska
+  fungerar också). Länderna svarar efter relationer, avtal och risk: trupper (går med i kriget), vapen eller
+  underrättelser – eller nej. Knapp i krigsfliken.
+- **Arméinsyn**: kartan visar bara egna arméer och främmande trupper på eget territorium. Be en nära vän
+  ("Can Norway show us their troops?") eller skicka spioner för att se andras.
+- Krigsfliken visar pågående slag med läget (gynnsamt/jämnt/ogynnsamt); arméfönstret visar skick och försörjning.
+
 ## 0.4.1 – 2026-12-05
 - Arméernas flaggor sitter nu fast på kartan när kameran rör sig (tidigare släpade de efter p.g.a. en CSS-övergång
   på samma `transform` som MapLibre använder för placering). Kontrolleras i e2e under panorering.

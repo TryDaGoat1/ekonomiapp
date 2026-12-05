@@ -33,8 +33,11 @@ Starka, odemokratiska stater ställer ultimatum mot fientliga grannar; vägran k
 
 ## Arméer
 Varje land har arméer vid sina största städer (flaggor på kartan). De flyttas provins för provins (2 dagar per steg,
-8 dagar över havet), anfaller fientliga provinser och strider mot garnison och fientliga arméer. Moral, erfarenhet,
-förskansning och försörjning påverkar utfallet. Arméer under generalstab sköts automatiskt.
+8 dagar över havet), anfaller fientliga provinser och strider mot garnison och fientliga arméer. Ett slag pågår dag för dag tills en
+sida bryts (moralen rasar) eller efter högst 45 dagar. Spelaren ser soldater, moral, erfarenhet, skick och
+försörjning; utbildning, utrustning och befäl är dolda och bygger på landets stridsduglighet, rikedom och teknik.
+Ockuperad mark tas tillbaka genom att gå dit. Arméer under generalstab sköts automatiskt. Kartan visar bara egna
+arméer, främmande trupper på egen mark och länder man har insyn i (delad av en nära vän eller via spioner).
 
 ## Provinser och krig
 Världen består av ~3 150 provinser. Varje provins har en legal ägare och kan ockuperas. I krig erövrar sidorna

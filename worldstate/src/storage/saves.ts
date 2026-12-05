@@ -3,6 +3,7 @@
  * utan att resten av spelet ändras. Version 1 använder localStorage.
  */
 import { initArmies } from "@/engine/armies";
+import { seedHidden } from "@/engine/combat";
 import { SCHEMA_VERSION } from "@/engine/scenario";
 import { initialProvinceOwners } from "@/engine/provinces";
 import { initialMovements } from "@/engine/separatism";
@@ -62,6 +63,10 @@ export function migrate(w: WorldState): WorldState {
   w.votes ??= [];
   // Schema 3: arméer, underrättelser, nya självständighetsrörelser.
   if (!Array.isArray(w.armies)) initArmies(w);
+  // Dolda stridsvärden (0.5).
+  for (const a of w.armies) seedHidden(w, a);
+  w.garrisons ??= {};
+  w.aidAsked ??= {};
   w.intel ??= {};
   w.customMovements ??= [];
   w.schemaVersion = SCHEMA_VERSION;

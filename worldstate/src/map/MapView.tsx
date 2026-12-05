@@ -252,7 +252,7 @@ export default function MapView(p: MapViewProps) {
       const c = w.countries[a.owner];
       const tone = a.owner === w.playerId ? "own" : isAtWar(w, w.playerId, a.owner) ? "enemy" : "other";
       const label = `${c?.name ?? a.owner} – ${a.name}: ${Math.round(a.size)}k troops`;
-      const key = `${pt.x},${pt.y},${i},${tone},${label},${a.path?.length ? 1 : 0},${p.armyId === a.id ? 1 : 0},${c?.flag}`;
+      const key = `${pt.x},${pt.y},${i},${tone},${label},${a.path?.length ? 1 : 0},${a.battle ? 1 : 0},${p.armyId === a.id ? 1 : 0},${c?.flag}`;
       let cur = markers.current.get(a.id);
       if (!cur) {
         // MapLibre positionerar markörens rotelement med transform; all stil ligger därför på knappen inuti.
@@ -273,7 +273,7 @@ export default function MapView(p: MapViewProps) {
       cur.m.setOffset([i * 13, i * 4]);
       cur.el.title = label;
       cur.el.setAttribute("aria-label", label);
-      cur.el.className = `army-marker army-${tone}${p.armyId === a.id ? " army-sel" : ""}${a.path?.length ? " army-moving" : ""}`;
+      cur.el.className = `army-marker army-${tone}${p.armyId === a.id ? " army-sel" : ""}${a.path?.length ? " army-moving" : ""}${a.battle ? " army-fighting" : ""}`;
       cur.el.innerHTML = c?.flag ? `<img src="${asset(`flags/${c.flag}.svg`)}" alt="" />` : `<span>${(c?.name ?? "?").slice(0, 2)}</span>`;
     }
     for (const [id, cur] of markers.current) if (!seen.has(id)) { cur.m.remove(); markers.current.delete(id); }

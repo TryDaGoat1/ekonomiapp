@@ -68,7 +68,7 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
     const p = w.playerId;
     const ownArmy = (id: unknown) => w.armies.some((x) => x.id === id && x.owner === p);
     const ok = (a: Record<string, unknown>) =>
-      (["spy_op", "air_strike", "peace_offer"].includes(String(a.type)) && a.from === p) ||
+      (["spy_op", "air_strike", "peace_offer", "request_aid", "request_intel"].includes(String(a.type)) && a.from === p) ||
       (a.type === "army_recruit" && a.country === p) ||
       (["army_move", "army_order", "army_split", "army_disband"].includes(String(a.type)) && ownArmy(a.army)) ||
       (a.type === "army_merge" && ownArmy(a.army) && ownArmy(a.into)) ||
@@ -77,7 +77,7 @@ export async function runDecision(w: WorldState, input: string): Promise<Decisio
     if (!list.every(ok)) { out.push(msg(w, "system", "That order is not available.")); return finish(w, out); }
     const r = applyAll(w, list);
     const t0 = String(list[0]?.type);
-    out.push(msg(w, r.errors.length && !r.effects.length ? "system" : "advisor", r.effects.length ? r.effects.join(". ") + "." : `Not possible: ${r.errors[0]}`, { speaker: t0 === "spy_op" ? "Intelligence Service" : t0 === "peace_offer" ? "Foreign Ministry" : "General Staff", effects: r.effects }));
+    out.push(msg(w, r.errors.length && !r.effects.length ? "system" : "advisor", r.effects.length ? r.effects.join(". ") + "." : `Not possible: ${r.errors[0]}`, { speaker: t0 === "spy_op" ? "Intelligence Service" : ["peace_offer", "request_aid", "request_intel"].includes(t0) ? "Foreign Ministry" : "General Staff", effects: r.effects }));
     return finish(w, out);
   }
   const create = text.match(/^\/alliance-create\s+(\{.*\})\s*$/s);

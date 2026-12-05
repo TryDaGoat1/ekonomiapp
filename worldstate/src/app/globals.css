@@ -44,3 +44,4 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overs
 .army-enemy { border-color: var(--color-danger); }
 .army-sel { outline: 1.5px solid var(--color-ink); outline-offset: 1px; }
 .army-moving { border-style: dashed; }
+.army-fighting { border: 2px solid var(--color-danger); }

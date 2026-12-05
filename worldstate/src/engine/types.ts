@@ -125,6 +125,13 @@ export interface Army {
   created: ISODate;
   /** Strider vunna/förlorade. */
   record?: [number, number];
+  /** Dolda värden (visas inte som siffror): utbildning 0–100, befälets skicklighet 0–100, trötthet 0–100, vapenhjälp 0–30. */
+  training?: number;
+  cmd?: number;
+  fatigue?: number;
+  aid?: number;
+  /** Pågående slag: provinsen armén anfaller och antal stridsdagar. */
+  battle?: { pid: string; day: number };
 }
 
 /** Självständighetsrörelse (se data/generated/separatists.json). */
@@ -258,6 +265,10 @@ export interface WorldState {
   votes?: AllianceVote[];
   /** Arméer på kartan. */
   armies: Army[];
+  /** Hemvärnets/ockupationsstyrkans moral i provinser där slag pågår. */
+  garrisons?: Record<string, number>;
+  /** Senaste hjälpförfrågningar ("A>B" hjälp, "A?B" arméinsyn) → datum då man kan fråga igen utan avdrag. */
+  aidAsked?: Record<string, ISODate>;
   /** Underrättelser: "A>B" → datum då A:s kunskap om B:s arméer upphör. */
   intel?: Record<string, ISODate>;
   /** Självständighetsrörelser som uppstått under spelet (utöver de fördefinierade). */

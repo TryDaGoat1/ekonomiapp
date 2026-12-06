@@ -4,7 +4,7 @@
  */
 import { coalitionSight, partnersOf, playerWarAny, steerOperation } from "./coalition";
 import cities from "@/data/generated/cities.json";
-import { addNews, type ApplyResult } from "./actions";
+import { addNews, applyAll, type ApplyResult } from "./actions";
 import { addDays, dayOfMonth } from "./date";
 import { capitalProvince, controllerOf, PROVINCE, provincesOwnedBy } from "./provinces";
 import { isAtWar } from "./relations";
@@ -12,7 +12,8 @@ import { chance, nextRandom } from "./rng";
 import { newId } from "./scenario";
 import { militaryStrength } from "./stats";
 import { sideOf } from "./war";
-import { defenseStrength, fieldStrength, fightDay, seedHidden, supplyOf } from "./combat";
+import { defenseStrength, fieldStrength, fightDay, seedHidden, supplyOf, tacticOf } from "./combat";
+import { doctrine, equipOf } from "./forces";
 import type { Army, CountryId, War, WorldState } from "./types";
 
 // ---------- Städer ----------
@@ -231,8 +232,8 @@ export function processArmies(w: WorldState) {
     const ctrl = controllerOf(w, pid);
     if (friendly(w, a.owner, ctrl)) {
       a.battle = undefined;
-      a.progress = (a.progress ?? 0) + 1;
-      a.fatigue = Math.min(100, (a.fatigue ?? 0) + 0.8);
+      a.progress = (a.progress ?? 0) + tacticOf(a).speed;
+      a.fatigue = Math.min(100, (a.fatigue ?? 0) + 0.8 * tacticOf(a).fatigue);
       if (a.progress >= (naval ? 8 : 2)) { a.location = pid; a.path!.shift(); a.progress = 0; a.dug = 0; if (!a.path!.length) a.target = undefined; }
       continue;
     }
@@ -255,7 +256,8 @@ export function processArmies(w: WorldState) {
 
 /** Vila: förskansning, återhämtad moral (lägre tak i långa krig) och minskad trötthet. */
 function rest(w: WorldState, a: Army) {
-  a.dug = Math.min(60, (a.dug ?? 0) + 1);
+  a.dug = Math.min(60, (a.dug ?? 0) + tacticOf(a).dig);
+  if (a.momentum !== undefined && a.momentum !== 50) a.momentum += a.momentum > 50 ? -Math.min(0.3, a.momentum - 50) : Math.min(0.3, 50 - a.momentum);
   a.fatigue = Math.max(0, (a.fatigue ?? 0) - 3);
   const war = w.wars.find((x) => sideOf(x, a.owner) >= 0);
   const ex = war ? (war.exhaustion?.[sideOf(war, a.owner) as 0 | 1] ?? 0) : 0;
@@ -273,11 +275,16 @@ function monthlyArmies(w: WorldState) {
     const list = by[c.id] ?? [];
     const target = troopTarget(w, c.id);
     const cur = list.reduce((s, a) => s + a.size, 0);
-    if (!list.length) { const site = garrisonSites(w, c.id)[0]; if (site) createArmy(w, c.id, target * 0.5, site); continue; }
+    // Spelaren sköter sina arméer själv: inga gratis nya arméer och ingen tillväxt i fredstid. I krig fylls
+    // förlusterna på med inkallade (kostar lön) så länge armén har utrustning att ge dem.
+    const player = c.id === w.playerId;
+    if (!list.length) { if (player) continue; const site = garrisonSites(w, c.id)[0]; if (site) createArmy(w, c.id, target * 0.5, site); continue; }
+    if (player && !isAtWar(w, c.id)) continue;
     if (cur < target) {
-      const add = (target - cur) * (isAtWar(w, c.id) ? 0.12 : 0.06);
-      for (const a of list) a.size += (add * a.size) / Math.max(1, cur);
-    } else if (cur > target * 1.3) for (const a of list) a.size *= 0.98;
+      const add = (target - cur) * (isAtWar(w, c.id) ? (player ? 0.08 : 0.12) : 0.06);
+      for (const a of list) { const extra = (add * a.size) / Math.max(1, cur); if (player) a.equip = (equipOf(w, a) * a.size) / (a.size + extra); a.size += extra; }
+      if (player) applyAll(w, [{ type: "spend", country: c.id, pct: ((add * doctrine(w, c.id).wage) / Math.max(1, c.stats.gdp)) * 100, label: "Replacing war losses" }]);
+    } else if (!player && cur > target * 1.3) for (const a of list) a.size *= 0.98;
   }
 }
 

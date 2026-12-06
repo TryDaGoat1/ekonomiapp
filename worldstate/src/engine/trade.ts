@@ -325,6 +325,10 @@ export function quickSell(w: WorldState, buyer: CountryId, g: TradeGood, value?:
   return sign(w, { id: `q${w.date}${buyer}`, buyer, draft: t, log: [], rounds: 0, status: "open" }, t);
 }
 
+/** Nya exporter syns direkt i BNP (en del ersätter annan produktion); när avtalet tar slut försvinner de. */
+export const EXPORT_GDP = 0.3;
+const exportGdp = (c: { seller: CountryId; value: number }, sign: 1 | -1): EngineAction => ({ type: "stat", country: c.seller, stat: "gdp", delta: sign * r1(c.value * EXPORT_GDP) });
+
 function sign(w: WorldState, talk: TradeTalk, t: TradeTerms): TradeResult {
   const p = w.playerId, b = talk.buyer;
   const err = check(w, b, t);
@@ -334,7 +338,7 @@ function sign(w: WorldState, talk: TradeTalk, t: TradeTerms): TradeResult {
   talk.status = "signed"; delete talk.counter;
   talk.log.push({ who: "them", text: "Agreed. Our ministries will sign the contract." });
   const e = yearlyEffects(w, t, b);
-  const acts: EngineAction[] = [{ type: "relation", from: b, to: p, delta: 2 }, { type: "stat", country: p, stat: "gdpGrowth", delta: e.growth }];
+  const acts: EngineAction[] = [{ type: "relation", from: b, to: p, delta: 2 }, { type: "stat", country: p, stat: "gdpGrowth", delta: e.growth }, exportGdp(c, 1)];
   if (t.pay === "support") acts.push({ type: "relation", from: b, to: p, delta: 6, lasting: 0.6 });
   if (t.pay === "sanctions") acts.push({ type: "sanction", from: b, to: p, active: false });
   if (t.pay === "equipment") addArsenal(w, p, e.kits / 12);
@@ -345,14 +349,15 @@ function sign(w: WorldState, talk: TradeTalk, t: TradeTerms): TradeResult {
   }
   applyAll(w, acts);
   addNews(w, { headline: `${nm(w, p)} signs ${GOOD_LABEL[t.good].toLowerCase()} deal with ${nm(w, b)}`, body: `${nm(w, p)} will deliver ${GOOD_LABEL[t.good].toLowerCase()} worth about $${r1(t.value)} bn a year to ${nm(w, b)} for ${t.years} years.`, countries: [p, b], category: "economy", importance: t.value >= 10 || t.good === "weapons" ? 2 : 1 });
-  return { ok: true, effect: `Contract signed with ${nm(w, b)}: ${describeTerms(w, t, b)}` };
+  return { ok: true, effect: `Contract signed with ${nm(w, b)}: ${describeTerms(w, t, b)}. GDP +$${r1(t.value * EXPORT_GDP)} bn` };
 }
 
 export function cancelContract(w: WorldState, id: string): TradeResult {
   const c = (w.contracts ?? []).find((x) => x.id === id && x.seller === w.playerId);
   if (!c) return { ok: false, error: "Unknown contract" };
   w.contracts = w.contracts!.filter((x) => x !== c);
-  applyAll(w, [{ type: "relation", from: c.buyer, to: c.seller, delta: -10, lasting: 0.6 }, { type: "credibility", country: c.seller, delta: -3 }]);
+  // exportGdp nedan drar tillbaka BNP-tillskottet från när avtalet skrevs.
+  applyAll(w, [{ type: "relation", from: c.buyer, to: c.seller, delta: -10, lasting: 0.6 }, { type: "credibility", country: c.seller, delta: -3 }, exportGdp(c, -1)]);
   addNews(w, { headline: `${nm(w, c.seller)} breaks ${GOOD_LABEL[c.good].toLowerCase()} contract with ${nm(w, c.buyer)}`, body: `${nm(w, c.buyer)} calls the decision a breach of trust.`, countries: [c.seller, c.buyer], category: "economy", importance: 1 });
   return { ok: true, effect: `Contract with ${nm(w, c.buyer)} cancelled: relations −10, credibility −3` };
 }
@@ -365,10 +370,12 @@ export function monthlyTrade(w: WorldState) {
     if (!s?.alive || !b?.alive) continue;
     if (isAtWar(w, c.seller, c.buyer) || hasSanction(w, c.seller, c.buyer) || (c.pay !== "sanctions" && hasSanction(w, c.buyer, c.seller))) {
       addNews(w, { headline: `${GOOD_LABEL[c.good]} deal between ${s.name} and ${b.name} collapses`, body: "War and sanctions have made deliveries impossible.", countries: [c.seller, c.buyer], category: "economy", importance: 1 });
+      applyAll(w, [exportGdp(c, -1)]);
       continue;
     }
     if (c.until <= w.date) {
       addNews(w, { headline: `${s.name}'s ${GOOD_LABEL[c.good].toLowerCase()} contract with ${b.name} ends`, body: "The contract has run its course. It can be renewed through trade talks.", countries: [c.seller, c.buyer], category: "economy", importance: 1 });
+      applyAll(w, [exportGdp(c, -1)]);
       continue;
     }
     keep.push(c);

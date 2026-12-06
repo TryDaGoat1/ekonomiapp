@@ -8,9 +8,9 @@ import { addNews } from "./actions";
 import { cityOf, enemies, friendly, placeName, troopTarget } from "./armies";
 import { controllerOf, PROVINCE } from "./provinces";
 import { nextRandom } from "./rng";
-import { gdpPerCapita } from "./stats";
+import { equipOf, doctrine } from "./forces";
 import { captureProvince, sideOf } from "./war";
-import type { Army, CountryId, War, WorldState } from "./types";
+import type { Army, CountryId, Tactic, War, WorldState } from "./types";
 
 // ---------- Dolda värden ----------
 
@@ -46,18 +46,41 @@ export function seedHidden(w: WorldState, a: Army) {
   a.training ??= Math.round(Math.max(15, Math.min(98, troopSkill(w, a.owner) + (jitter(a.id, 1) - 0.5) * 16)));
   a.cmd ??= Math.round(25 + jitter(a.id, 2) * 70);
   a.fatigue ??= 0;
+  a.equip ??= doctrine(w, a.owner).typical;
+  a.momentum ??= 50;
 }
 
-/** Utrustning 0,55–1,45: rikedom och teknik, minus slitage av långt krig, plus vapenhjälp. */
+/**
+ * Utrustningens verkan: väger mycket tungt. Full utrustning är nästan nio gånger så verkningsfull som nästan
+ * ingen – en liten välutrustad armé med fart och erfarenhet kan slå en mångdubbelt större, dåligt utrustad.
+ * Landets teknik ger lite extra; långt krig sliter; vapenhjälp från andra länder lägger till.
+ */
 export function equipment(w: WorldState, a: Army): number {
   const c = w.countries[a.owner];
   if (!c) return 1;
-  const pc = gdpPerCapita(c.stats);
+  const e = equipOf(w, a) / 100;
   const war = w.wars.find((x) => sideOf(x, a.owner) >= 0);
   const worn = war ? (war.exhaustion?.[sideOf(war, a.owner) as 0 | 1] ?? 0) / 400 : 0;
-  const base = 0.6 + Math.log10(Math.max(500, pc) / 1000) * 0.22 + (c.stats.tech ?? 50) / 400;
-  return Math.max(0.55, Math.min(1.4, base)) * (1 - worn) + (a.aid ?? 0) / 100;
+  const tech = 0.85 + (c.stats.tech ?? 50) / 600;
+  return Math.max(0.12, ((0.25 + 2.75 * e ** 1.5) / 1.5) * tech * (1 - worn) + (a.aid ?? 0) / 100);
 }
+
+/** Momentum: segrar och framryckning ger fart (upp till +20 %), nederlag tar den (ned till −20 %). */
+export const momentumFactor = (a: Army) => 0.75 + (a.momentum ?? 50) / 200;
+
+export interface TacticInfo { label: string; text: string; use: "attack" | "defend" | "any"; attack: number; losses: number; fatigue: number; breakAt: number; holdTo: number; speed: number; defense: number; dig: number; maxDays: number }
+/** Taktiker. breakAt: moral då armén ger upp; holdTo: andel av styrkan vid slagets början den slåss ned till. */
+export const TACTICS: Record<Tactic, TacticInfo> = {
+  balanced: { label: "Balanced", text: "Fights normally and breaks off when morale collapses.", use: "any", attack: 1, losses: 1, fatigue: 1, breakAt: 22, holdTo: 0, speed: 1, defense: 1, dig: 1, maxDays: 45 },
+  assault: { label: "All-out assault", text: "Presses on until the province is taken or the army is nearly destroyed. Heavy losses.", use: "attack", attack: 1.15, losses: 1.35, fatigue: 1.3, breakAt: 6, holdTo: 0.2, speed: 1, defense: 0.95, dig: 1, maxDays: 90 },
+  cautious: { label: "Cautious advance", text: "Probes the defenses and pulls back early to save lives.", use: "attack", attack: 0.85, losses: 0.7, fatigue: 0.8, breakAt: 45, holdTo: 0.85, speed: 0.9, defense: 1, dig: 1, maxDays: 30 },
+  blitz: { label: "Blitz", text: "Moves fast and strikes hard in the first days, then tires quickly.", use: "attack", attack: 1.3, losses: 1.1, fatigue: 2, breakAt: 22, holdTo: 0, speed: 1.6, defense: 0.9, dig: 0.5, maxDays: 30 },
+  siege: { label: "Siege", text: "Surrounds and starves the defenders: slow, but few losses.", use: "attack", attack: 0.6, losses: 0.45, fatigue: 0.6, breakAt: 22, holdTo: 0, speed: 1, defense: 1, dig: 1, maxDays: 150 },
+  hold: { label: "Hold at all costs", text: "Defends to the last: does not retreat while it can still fight.", use: "defend", attack: 0.9, losses: 1.1, fatigue: 1, breakAt: 5, holdTo: 0, speed: 1, defense: 1.1, dig: 1, maxDays: 45 },
+  fortify: { label: "Fortify", text: "Digs in twice as fast and deeper; slow to move.", use: "defend", attack: 0.85, losses: 0.9, fatigue: 0.8, breakAt: 22, holdTo: 0, speed: 0.7, defense: 1.05, dig: 2, maxDays: 45 },
+  elastic: { label: "Elastic defense", text: "Gives ground early to save the army and makes the attacker pay for every step.", use: "defend", attack: 0.9, losses: 0.75, fatigue: 1, breakAt: 45, holdTo: 0, speed: 1.1, defense: 0.95, dig: 1, maxDays: 45 },
+};
+export const tacticOf = (a: Army) => TACTICS[a.tactic ?? "balanced"] ?? TACTICS.balanced;
 
 /** Försörjning 0–100: hemma full, på vänligt område god, i fiendeland eller till sjöss sämre. */
 export function supplyOf(w: WorldState, a: Army): number {
@@ -95,15 +118,16 @@ export function fieldStrength(w: WorldState, a: Army): number {
   const fatigue = 1 - (a.fatigue ?? 0) / 220;
   const supply = 0.4 + supplyOf(w, a) / 166;
   const cmd = 0.9 + (a.cmd ?? 50) / 500;
-  return a.size * quality * exp * morale * fatigue * supply * cmd * equipment(w, a);
+  return a.size * quality * exp * morale * fatigue * supply * cmd * equipment(w, a) * momentumFactor(a);
 }
 
 /** Försvarets mångfaldigare i en provins: försvarsfördel, förskansning, städer och hemmaplan. */
 function defenseBonus(w: WorldState, a: Army, pid: string): number {
-  const dug = a.stance === "defend" ? 1 + Math.min(a.dug ?? 0, 30) / 60 : 1;
+  const t = tacticOf(a);
+  const dug = a.stance === "defend" ? 1 + Math.min(a.dug ?? 0, t.dig > 1 ? 45 : 30) / 60 : 1;
   const city = (cityOf(pid)?.pop ?? 0) > 1000 ? 1.15 : 1;
   const home = w.provinceOwner[pid] === a.owner ? 1.1 : 1;
-  return 1.3 * dug * city * home;
+  return 1.3 * dug * city * home * t.defense;
 }
 
 /** Ockupations- eller hemvärnsstyrka som försvarar en provins även utan armé. */
@@ -136,7 +160,7 @@ export function battlesFor(w: WorldState, id: CountryId): BattleView[] {
 
 /** Ungefärlig chans 0–1 att anfallarna vinner (används för "läget" i gränssnittet och av generalstaben). */
 export function battleOdds(w: WorldState, pid: string, att: Army[], def: Army[]): number {
-  const sa = att.reduce((s, a) => s + attackStrength(w, a, pid), 0);
+  const sa = att.reduce((s, a) => s + attackStrength(w, a, pid), 0) * pincer(att);
   const sd = def.reduce((s, d) => s + fieldStrength(w, d) * defenseBonus(w, d, pid), 0) + garrison(w, pid) * (w.garrisons?.[pid] ?? 60) / 60;
   return sa ** 2 / (sa ** 2 + sd ** 2);
 }
@@ -152,8 +176,14 @@ function attackStrength(w: WorldState, a: Army, pid: string): number {
   const war = enemies(w, a.owner, controllerOf(w, pid) ?? "");
   const offensive = war?.stance?.[a.owner] === "offensive" ? 1.1 : 1;
   const liberation = w.provinceOwner[pid] === a.owner ? 1.15 : 1; // eget land: befolkningen hjälper till
-  return fieldStrength(w, a) * flank * offensive * liberation;
+  const t = tacticOf(a);
+  const tac = a.tactic === "blitz" ? ((a.battle?.day ?? 0) <= 5 ? t.attack : 0.9) : t.attack;
+  return fieldStrength(w, a) * flank * offensive * liberation * tac;
 }
+
+/** Anfall från flera håll: varje extra riktning +20 % (högst +50 %) och hårdare tryck på försvararnas moral. */
+export function directions(att: Army[]): number { return new Set(att.map((a) => a.location)).size; }
+export const pincer = (att: Army[]) => Math.min(1.5, 1 + 0.2 * (directions(att) - 1));
 
 const nm = (w: WorldState, id: string) => w.countries[id]?.name ?? id;
 const MAX_DAYS = 45;
@@ -186,31 +216,60 @@ export function fightDay(w: WorldState, pid: string, att: Army[], war: War, retr
     gar[pid] = w.provinceOwner[pid] === ctrl ? 65 : 50;
     if (player) addNews(w, { headline: `Battle of ${placeName(pid)} begins`, body: `${att.map((a) => `${nm(w, a.owner)}'s ${a.name}`).join(" and ")} attacked ${placeName(pid)}${defenders.length ? `, defended by ${defenders.map((d) => d.name).join(", ")}` : ""}.`, countries: [owner, ctrl], category: "conflict", importance: 2 });
   }
-  for (const a of att) a.battle = { pid, day: (a.battle?.pid === pid ? a.battle.day : 0) + 1 };
+  for (const a of att) a.battle = a.battle?.pid === pid ? { ...a.battle, day: a.battle.day + 1 } : { pid, day: 1, start: a.size };
   const day = Math.max(...att.map((a) => a.battle!.day));
+  const dirs = directions(att);
 
-  const sa = att.reduce((s, a) => s + attackStrength(w, a, pid), 0);
+  const sa = att.reduce((s, a) => s + attackStrength(w, a, pid), 0) * pincer(att);
   const gs = gar[pid] > BREAK ? garrison(w, pid) * (0.5 + gar[pid] / 120) : 0;
   const sd = defenders.reduce((s, d) => s + fieldStrength(w, d) * defenseBonus(w, d, pid), 0) + gs;
   const r = sd / Math.max(0.01, sa);
-  const la = Math.min(0.03, 0.004 * r ** 0.75 * (0.7 + nextRandom(w) * 0.6));
+  const elastic = defenders.some((d) => d.tactic === "elastic") ? 1.2 : 1;
+  const siege = att.some((a) => a.tactic === "siege");
+  const la = Math.min(0.03, 0.004 * r ** 0.75 * (0.7 + nextRandom(w) * 0.6)) * elastic;
   const ld = Math.min(0.03, 0.004 * (1 / Math.max(0.01, r)) ** 0.75 * (0.7 + nextRandom(w) * 0.6));
-  for (const a of att) { a.size *= 1 - la; moraleLoss(a, la, false); a.fatigue = Math.min(100, (a.fatigue ?? 0) + 2.5); }
-  for (const d of defenders) { d.size *= 1 - ld; moraleLoss(d, ld, w.provinceOwner[pid] === d.owner); d.fatigue = Math.min(100, (d.fatigue ?? 0) + 2); d.dug = Math.max(0, (d.dug ?? 0) - 0.3); }
-  gar[pid] = Math.max(0, gar[pid] - (ld * 180 + 0.5));
+  for (const a of att) {
+    const t = tacticOf(a), l = Math.min(0.045, la * t.losses);
+    a.size *= 1 - l; moraleLoss(a, l, false);
+    a.fatigue = Math.min(100, (a.fatigue ?? 0) + 2.5 * t.fatigue);
+    a.equip = Math.max(0, equipOf(w, a) - l * 8);
+  }
+  for (const d of defenders) {
+    const t = tacticOf(d), l = Math.min(0.045, ld * t.losses);
+    d.size *= 1 - l; moraleLoss(d, l * (1 + 0.25 * (dirs - 1)), w.provinceOwner[pid] === d.owner);
+    d.fatigue = Math.min(100, (d.fatigue ?? 0) + 2 * t.fatigue); d.dug = Math.max(0, (d.dug ?? 0) - 0.3);
+    d.equip = Math.max(0, equipOf(w, d) - l * 8);
+    if (siege) d.morale = Math.max(0, d.morale - 0.6);
+  }
+  gar[pid] = Math.max(0, gar[pid] - (ld * 180 + 0.5) * (siege ? 2 : 1) * (1 + 0.15 * (dirs - 1)));
   const lost = att.reduce((s, a) => s + a.size, 0) * la + defenders.reduce((s, d) => s + d.size, 0) * ld;
   war.casualties = (war.casualties ?? 0) + lost + gs * ld * 0.1;
 
-  const attBroken = wavg(att, (a) => a.morale) < BREAK || (day > 3 && sa < sd * 0.25) || day >= MAX_DAYS;
-  const defArmiesBroken = defenders.filter((d) => d.morale < BREAK || d.size < 0.3);
+  // Varje anfallande armé avgör själv om den ger upp, efter sin taktik.
+  const quits = (a: Army) => {
+    const t = tacticOf(a);
+    return a.morale < t.breakAt || a.size < (a.battle?.start ?? a.size) * t.holdTo || day >= t.maxDays || (a.tactic !== "assault" && day > 3 && sa < sd * (a.tactic === "cautious" ? 0.6 : 0.25));
+  };
+  const gaveUp = att.filter(quits);
+  for (const a of gaveUp) {
+    a.battle = undefined; a.path = []; a.progress = 0; a.target = undefined;
+    a.morale = Math.max(0, a.morale - 6); a.momentum = Math.max(0, (a.momentum ?? 50) - 12);
+    a.experience = Math.min(100, a.experience + 2);
+    a.record = [a.record?.[0] ?? 0, (a.record?.[1] ?? 0) + 1];
+  }
+  const stay = att.filter((a) => !gaveUp.includes(a));
+  const attBroken = !stay.length;
+  const defArmiesBroken = defenders.filter((d) => d.morale < tacticOf(d).breakAt || d.size < 0.3);
   // Brutna försvarare drar sig tillbaka; resten fortsätter.
   for (const d of defArmiesBroken) {
     d.record = [d.record?.[0] ?? 0, (d.record?.[1] ?? 0) + 1];
     d.experience = Math.min(100, d.experience + 1);
+    d.momentum = Math.max(0, (d.momentum ?? 50) - 15);
     if (!retreatFrom(w, d, retreat)) w.armies = w.armies.filter((x) => x !== d);
   }
   const defLeft = defenders.filter((d) => !defArmiesBroken.includes(d));
   const defBroken = !defLeft.length && gar[pid] <= BREAK + 3;
+  att = stay.length ? stay : att;
 
   if (defBroken && !attBroken) {
     captureProvince(w, war, side, pid, owner, false);
@@ -222,6 +281,7 @@ export function fightDay(w: WorldState, pid: string, att: Army[], war: War, retr
       a.experience = Math.min(100, a.experience + 4); a.morale = Math.min(95, a.morale + 8);
       a.training = Math.min(98, (a.training ?? 50) + 0.5);
       a.record = [(a.record?.[0] ?? 0) + 1, a.record?.[1] ?? 0];
+      a.momentum = Math.min(100, (a.momentum ?? 50) + 12);
     }
     if (player) {
       const liberated = w.provinceOwner[pid] === owner;
@@ -231,13 +291,7 @@ export function fightDay(w: WorldState, pid: string, att: Army[], war: War, retr
   }
   if (attBroken) {
     delete gar[pid];
-    for (const a of att) {
-      a.battle = undefined; a.path = []; a.progress = 0; a.target = undefined;
-      a.morale = Math.max(0, a.morale - 6);
-      a.experience = Math.min(100, a.experience + 2);
-      a.record = [a.record?.[0] ?? 0, (a.record?.[1] ?? 0) + 1];
-    }
-    for (const d of defLeft) { d.record = [(d.record?.[0] ?? 0) + 1, d.record?.[1] ?? 0]; d.experience = Math.min(100, d.experience + 3); d.morale = Math.min(95, d.morale + 5); }
+    for (const d of defLeft) { d.record = [(d.record?.[0] ?? 0) + 1, d.record?.[1] ?? 0]; d.experience = Math.min(100, d.experience + 3); d.morale = Math.min(95, d.morale + 5); d.momentum = Math.min(100, (d.momentum ?? 50) + 8); }
     if (player) addNews(w, { headline: `${nm(w, owner)}'s attack on ${placeName(pid)} fails`, body: `After ${day} day${day === 1 ? "" : "s"} of fighting, ${att.map((a) => a.name).join(" and ")} broke off the assault on ${placeName(pid)}.`, countries: [owner, ctrl], category: "conflict", importance: 2 });
   }
 }

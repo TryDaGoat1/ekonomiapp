@@ -1,5 +1,6 @@
 /** Bygger startvärlden "World 2026" från genererad basdata och kurerade tabeller. */
 import { initArmies } from "./armies";
+import { coveredUpkeep } from "./forces";
 import baseCountries from "@/data/generated/countries.json";
 import baseTerritories from "@/data/generated/territories.json";
 import * as C from "@/data/curated";
@@ -120,6 +121,7 @@ export function createWorld(playerId: string, seed = Date.now() % 2147483647): W
   w.occupied = initialOccupation();
   generateRelations(w, { borders: BORDERS });
   initArmies(w);
+  coveredUpkeep(w, w.playerId);
   w.debtBase = Object.fromEntries(Object.values(w.countries).map((c) => [c.id, c.stats.debt]));
   return w;
 }

@@ -98,6 +98,8 @@ export interface War {
 }
 
 /** Armé på kartan. Står i en provins (vid en stad) och kan förflyttas längs provinsgrannar. */
+export type Tactic = "balanced" | "assault" | "cautious" | "blitz" | "siege" | "hold" | "fortify" | "elastic";
+
 export interface Army {
   id: string;
   owner: CountryId;
@@ -132,8 +134,14 @@ export interface Army {
   aid?: number;
   /** Gemensam operation på begäran av spelaren (allierade arméer). */
   op?: { kind: "attack" | "defend"; pid: string; until: ISODate };
-  /** Pågående slag: provinsen armén anfaller och antal stridsdagar. */
-  battle?: { pid: string; day: number };
+  /** Pågående slag: provinsen armén anfaller, antal stridsdagar och storlek när slaget började. */
+  battle?: { pid: string; day: number; start?: number };
+  /** Utrustningsgrad 0–100 % (se forces.ts). */
+  equip?: number;
+  /** Momentum 0–100: segrar ger fart, nederlag tar den (standard 50). */
+  momentum?: number;
+  /** Taktik i strid (se combat.ts). */
+  tactic?: Tactic;
 }
 
 /** Självständighetsrörelse (se data/generated/separatists.json). */
@@ -281,6 +289,12 @@ export interface WorldState {
   deals?: Record<string, import("./supply").SupplyDeal>;
   /** Importerad modern utrustning i lager, tusental soldaters uppsättningar (se forces.ts). */
   arsenal?: Record<CountryId, number>;
+  /** Egen industris leveranser i år (enheter). */
+  production?: Record<CountryId, { year: string; units: number }>;
+  /** Import av utrustning i år, nyckel "säljare>köpare". */
+  imports?: Record<string, { year: string; units: number }>;
+  /** Andel av försvarsbudgeten som går till arméernas underhåll (kalibreras vid start). */
+  upkeepShare?: Record<CountryId, number>;
   /** Handelsavtal där spelaren säljer (se trade.ts). */
   contracts?: import("./trade").Contract[];
   /** Pågående handelsförhandling och köpare som tackat nej nyligen. */

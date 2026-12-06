@@ -12,29 +12,32 @@ describe("militära förutsättningar och anpassade arméer", () => {
   test("Nigeria och Ryssland: stora, sämre utrustade arméer; Sverige: små och moderna", () => {
     const w = createWorld("SWE", 1);
     expect(doctrine(w, "NGA").mass).toBeGreaterThan(1.8);
-    expect(doctrine(w, "NGA").maxEquip).toBe(1);
-    expect(doctrine(w, "RUS").maxEquip).toBe(2);
-    expect(doctrine(w, "SWE").maxEquip).toBe(3);
     expect(doctrine(w, "SWE").mass).toBeLessThan(1);
-    const per = (id: string, level: 0 | 1 | 2 | 3) => { const t = recruitTerms(w, id, { size: 10, level }); return t.costBn / t.size; };
-    expect(per("NGA", 1)).toBeLessThan(per("SWE", 1));
+    expect(doctrine(w, "NGA").typical).toBeLessThan(doctrine(w, "RUS").typical);
+    expect(doctrine(w, "RUS").typical).toBeLessThan(doctrine(w, "SWE").typical);
+    expect(doctrine(w, "RUS").industry).toBeGreaterThan(doctrine(w, "NGA").industry);
+    const per = (id: string) => { const t = recruitTerms(w, id, { size: 10, equip: 0 }); return t.costBn / t.size; };
+    expect(per("NGA")).toBeLessThan(per("SWE"));
     expect(recruitTerms(w, "NGA").maxSize).toBeGreaterThan(recruitTerms(w, "SWE").maxSize * 10);
   });
 
-  test("namn, storlek och utrustning styr pris och armé; utrustning över egen nivå kräver vapenlager", () => {
-    const w = createWorld("NGA", 1);
-    const cheap = recruitTerms(w, "NGA", { size: 20, level: 0 }), std = recruitTerms(w, "NGA", { size: 20, level: 1 });
+  test("namn, soldater och utrustningsgrad styr pris; utrustningen tas ur arsenalen och räcker inte oändligt", () => {
+    const r = createWorld("NGA", 1);
+    const cheap = recruitTerms(r, "RUS", { size: 20, equip: 0 }), std = recruitTerms(r, "RUS", { size: 20, equip: 40 });
     expect(std.costBn).toBeGreaterThan(cheap.costBn);
-    expect(recruitTerms(w, "NGA", { size: 20, level: 3 }).blocked).toMatch(/imported equipment/);
-    expect(applyAll(w, [{ type: "army_recruit", country: "NGA", size: 20, level: 0, name: "Lagos Rifles" }]).errors).toEqual([]);
+    expect(std.upkeep).toBeGreaterThan(cheap.upkeep);
+    const w = createWorld("NGA", 1);
+    expect(recruitTerms(w, "NGA", { size: 400, equip: 100 }).blocked).toMatch(/Not enough equipment/);
+    expect(applyAll(w, [{ type: "army_recruit", country: "NGA", size: 20, equip: 0, name: "Lagos Rifles" }]).errors).toEqual([]);
     const a = w.armies.at(-1)!;
     expect(a.name).toBe("Lagos Rifles");
     expect(a.size).toBe(20);
-    expect(a.aid).toBeLessThan(-15);
+    expect(a.equip).toBe(0);
     expect(applyAll(w, [{ type: "army_recruit", country: "NGA", size: 5, name: "Lagos Rifles" }]).errors[0]).toMatch(/already have/);
     w.arsenal = { NGA: 30 };
-    expect(applyAll(w, [{ type: "army_recruit", country: "NGA", size: 10, level: 3 }]).errors).toEqual([]);
+    expect(applyAll(w, [{ type: "army_recruit", country: "NGA", size: 10, equip: 100 }]).errors).toEqual([]);
     expect(w.arsenal.NGA).toBe(20);
+    expect(w.armies.at(-1)!.equip).toBe(100);
   });
 
   test("varje ny armé i fredstid försämrar relationerna med hela världen", () => {

@@ -43,7 +43,6 @@ describe("statskassan", () => {
     const na = rich.armies.at(-1)!, nb = poor.armies.at(-1)!;
     expect(nb.training!).toBeLessThan(na.training!);
     expect(nb.morale).toBeLessThan(na.morale);
-    expect(nb.aid!).toBeLessThan(0);
     rich.wars.push({ id: "w1", attackers: ["SWE"], defenders: ["NOR"], started: rich.date } as never);
     poor.wars.push({ id: "w1", attackers: ["SWE"], defenders: ["NOR"], started: poor.date } as never);
     expect(strikeTerms(poor, "SWE", "NOR").damage).toBeLessThan(strikeTerms(rich, "SWE", "NOR").damage);

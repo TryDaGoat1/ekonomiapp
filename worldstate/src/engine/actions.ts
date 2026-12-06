@@ -10,6 +10,7 @@ import { setSupplyLine, type Resource } from "./supply";
 import { requestOperation, supportAlly } from "./coalition";
 import { campaignAction, respondProtest } from "./domestic";
 import { acceptCounter, leaveConference, openConference, proposePeace, setDraft } from "./peace";
+import { buyEquipment, importEquipment } from "./forces";
 import { acceptTradeCounter, cancelContract, leaveTrade, openTrade, proposeTrade, quickSell, setTradeDraft } from "./trade";
 import { applyMeasure, defaultOnDebt, loanTalk, proposeBudget, spendRaw } from "./treasury";
 import { parseOffer, talk } from "./talks";
@@ -54,8 +55,10 @@ export const ActionSchema: z.ZodType<EngineAction> = z.lazy(() =>
     z.object({ type: z.literal("alliance_vote"), treatyId: z.string(), proposer: Id, kind: z.enum(["sanction", "war", "invite", "expel", "exercise", "aid", "condemn", "peace"]), target: Id }),
     z.object({ type: z.literal("vote_cast"), voteId: z.string(), member: Id, choice: z.enum(["yes", "no", "abstain"]) }),
     z.object({ type: z.literal("army_move"), army: z.string(), to: z.string() }),
-    z.object({ type: z.literal("army_order"), army: z.string(), stance: z.enum(["defend", "attack", "hold"]).optional(), auto: z.boolean().optional(), name: z.string().max(40).optional(), hold: z.boolean().optional() }),
-    z.object({ type: z.literal("army_recruit"), country: Id, size: z.number().min(1).max(3000).optional(), at: z.string().optional(), level: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(), name: z.string().trim().min(1).max(40).optional() }),
+    z.object({ type: z.literal("army_order"), army: z.string(), stance: z.enum(["defend", "attack", "hold"]).optional(), tactic: z.enum(["balanced", "assault", "cautious", "blitz", "siege", "hold", "fortify", "elastic"]).optional(), auto: z.boolean().optional(), name: z.string().max(40).optional(), hold: z.boolean().optional() }),
+    z.object({ type: z.literal("army_recruit"), country: Id, size: z.number().min(1).max(3000).optional(), at: z.string().optional(), equip: z.number().min(0).max(100).optional(), name: z.string().trim().min(1).max(40).optional() }),
+    z.object({ type: z.literal("equip_buy"), country: Id, units: z.number().positive().max(100000) }),
+    z.object({ type: z.literal("equip_import"), country: Id, from: Id, units: z.number().positive().max(100000) }),
     z.object({ type: z.literal("army_merge"), army: z.string(), into: z.string() }),
     z.object({ type: z.literal("army_split"), army: z.string() }),
     z.object({ type: z.literal("army_disband"), army: z.string() }),
@@ -118,8 +121,10 @@ export type EngineAction =
   | { type: "alliance_vote"; treatyId: string; proposer: string; kind: import("./types").VoteKind; target: string }
   | { type: "vote_cast"; voteId: string; member: string; choice: import("./types").VoteChoice }
   | { type: "army_move"; army: string; to: string }
-  | { type: "army_order"; army: string; stance?: "defend" | "attack" | "hold"; auto?: boolean; name?: string; hold?: boolean }
-  | { type: "army_recruit"; country: string; size?: number; at?: string; level?: 0 | 1 | 2 | 3; name?: string }
+  | { type: "army_order"; army: string; stance?: "defend" | "attack" | "hold"; tactic?: import("./types").Tactic; auto?: boolean; name?: string; hold?: boolean }
+  | { type: "army_recruit"; country: string; size?: number; at?: string; equip?: number; name?: string }
+  | { type: "equip_buy"; country: string; units: number }
+  | { type: "equip_import"; country: string; from: string; units: number }
   | { type: "army_merge"; army: string; into: string }
   | { type: "army_split"; army: string }
   | { type: "army_disband"; army: string }
@@ -313,7 +318,9 @@ export function applyAction(w: WorldState, raw: unknown): ApplyResult {
     }
     case "army_move": return armyMove(w, a.army, a.to);
     case "army_order": return armyOrder(w, a);
-    case "army_recruit": return armyRecruit(w, a.country, a.size, a.at, a.level, a.name);
+    case "army_recruit": return armyRecruit(w, a.country, a.size, a.at, a.equip, a.name);
+    case "equip_buy": return buyEquipment(w, a.country, a.units);
+    case "equip_import": return importEquipment(w, a.country, a.from, a.units);
     case "army_merge": return armyMerge(w, a.army, a.into);
     case "army_split": return armySplit(w, a.army);
     case "army_disband": return armyDisband(w, a.army);

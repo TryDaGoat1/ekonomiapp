@@ -6,10 +6,11 @@ import { addNews, applyAll, type ApplyResult, type EngineAction } from "./action
 import { addDays } from "./date";
 import { armyPower, createArmy, enemies, nextArmyName, orderMove, placeName, troopTarget } from "./armies";
 import { capitalProvince, PROVINCE, transferProvinces } from "./provinces";
+import { TACTICS } from "./combat";
 import { getRelation, isAtWar } from "./relations";
 import { mobilizeTerms, peaceTermsPenalty, recordUsage, recruitTerms, spyTerms, strikeTerms } from "./costs";
 import { BORDERS } from "./scenario";
-import { EQUIP, addArsenal, type EquipLevel } from "./forces";
+import { addArsenal, unitsOf, upkeepOf } from "./forces";
 import { chance, nextRandom } from "./rng";
 import { endWar, sideOf, warScore } from "./war";
 import { allMovements, parentOf } from "./separatism";
@@ -157,7 +158,7 @@ export function peaceOffer(w: WorldState, from: CountryId, to: CountryId, terms:
 
 // ---------- Arméorder ----------
 
-export function armyOrder(w: WorldState, a: { army: string; stance?: Army["stance"]; auto?: boolean; name?: string; hold?: boolean }): ApplyResult {
+export function armyOrder(w: WorldState, a: { army: string; stance?: Army["stance"]; tactic?: Army["tactic"]; auto?: boolean; name?: string; hold?: boolean }): ApplyResult {
   const army = w.armies?.find((x) => x.id === a.army);
   if (!army) return { ok: false, error: "Unknown army" };
   const out: string[] = [];
@@ -167,6 +168,7 @@ export function armyOrder(w: WorldState, a: { army: string; stance?: Army["stanc
     if (w.armies.some((x) => x.owner === army.owner && x !== army && x.name.toLowerCase() === n.toLowerCase())) return { ok: false, error: `Another army is already called ${n}` };
     out.push(`${army.name} renamed ${n}`); army.name = n;
   }
+  if (a.tactic) { army.tactic = a.tactic; out.push(`${army.name}: ${TACTICS[a.tactic].label.toLowerCase()}`); }
   if (a.stance) { army.stance = a.stance; out.push(`${army.name}: ${a.stance === "attack" ? "ordered to attack" : a.stance === "defend" ? "ordered to dig in and defend" : "holding position"}`); if (a.stance === "hold") army.path = []; }
   if (a.hold) { army.path = []; army.target = undefined; out.push(`${army.name} halts at ${placeName(army.location)}`); }
   if (a.auto !== undefined) { army.auto = a.auto; out.push(`${army.name}: ${a.auto ? "under general staff command" : "under our direct command"}`); }
@@ -175,22 +177,21 @@ export function armyOrder(w: WorldState, a: { army: string; stance?: Army["stanc
 
 export function armyMove(w: WorldState, armyId: string, to: string): ApplyResult { return orderMove(w, armyId, to); }
 
-export function armyRecruit(w: WorldState, country: CountryId, sizeK?: number, at?: string, level?: EquipLevel, name?: string): ApplyResult {
+export function armyRecruit(w: WorldState, country: CountryId, sizeK?: number, at?: string, equip?: number, name?: string): ApplyResult {
   const c = w.countries[country];
   if (!c?.alive) return { ok: false, error: "Unknown country" };
   const loc = at && w.provinceOwner[at] === country && !w.occupied[at] ? at : capitalProvince(w, country);
   if (!loc || w.occupied[loc]) return { ok: false, error: "No free territory to raise an army" };
-  const t = recruitTerms(w, country, { size: sizeK, level });
+  const t = recruitTerms(w, country, { size: sizeK, equip });
   if (t.blocked) return { ok: false, error: t.blocked };
   const clean = name?.trim();
   if (clean && w.armies.some((x) => x.owner === country && x.name.toLowerCase() === clean.toLowerCase())) return { ok: false, error: `We already have an army called ${clean}` };
   const a = createArmy(w, country, t.size, loc, clean || undefined);
-  const e = EQUIP[t.level];
-  a.experience = 0; a.morale = 55 - t.fiscal.morale + (t.level - 2) * 3;
-  a.training = Math.max(8, (a.training ?? 50) - 15 - t.fiscal.training + e.training);
-  // Utrustningsnivån (och tom kassa) styr utrustningsvärdet i strid.
-  a.aid = e.aid - (t.fiscal.troops < 1 ? Math.round((1 - t.fiscal.troops) * 20) : 0);
+  a.equip = t.equip; a.momentum = 45;
+  a.experience = 0; a.morale = 55 - t.fiscal.morale;
+  a.training = Math.max(8, (a.training ?? 50) - 15 - t.fiscal.training);
   if (t.fromStock) addArsenal(w, country, -t.fromStock);
+  if (t.fromIndustry) { (w.production ??= {}); const y = w.date.slice(0, 4); const p = w.production[country]; w.production[country] = { year: y, units: (p && p.year === y ? p.units : 0) + t.fromIndustry }; }
   recordUsage(w, country, "recruit");
   const others = t.world ? Object.values(w.countries).filter((x) => x.alive && x.id !== country && !(BORDERS[country] ?? []).includes(x.id)) : [];
   applyAll(w, [
@@ -201,7 +202,7 @@ export function armyRecruit(w: WorldState, country: CountryId, sizeK?: number, a
     ...others.map((x): EngineAction => ({ type: "relation", from: x.id, to: country, delta: -t.world, lasting: 0.3 })),
   ]);
   if (t.n >= 2 && !isAtWar(w, country)) addNews(w, { headline: `${c.name} raises yet another army`, body: `${c.name} has formed ${t.n + 1} new armies in a year. Governments around the world voice concern over the build-up.`, countries: [country], category: "conflict", importance: 2 });
-  return { ok: true, effect: `${a.name} raised at ${placeName(loc)}: ${Math.round(t.size)}k recruits with ${e.label.toLowerCase()} equipment.${t.fiscal.troops < 1 ? ` The treasury could only pay for ${Math.round(t.fiscal.troops * 100)}% of a full army.` : ""} Cost $${Math.round(t.costBn * 10) / 10} bn; approval −${Math.round(t.approval * 10) / 10}` };
+  return { ok: true, effect: `${a.name} raised at ${placeName(loc)}: ${Math.round(t.size)}k recruits, ${t.equip}% equipped.${t.fiscal.troops < 1 ? ` The treasury could only pay for ${Math.round(t.fiscal.troops * 100)}% of a full army.` : ""} Cost $${Math.round(t.costBn * 10) / 10} bn; upkeep $${Math.round(t.upkeep * 10) / 10} bn a year; approval −${Math.round(t.approval * 10) / 10}` };
 }
 
 export function armyMerge(w: WorldState, armyId: string, intoId: string): ApplyResult {
@@ -223,12 +224,34 @@ export function armySplit(w: WorldState, armyId: string): ApplyResult {
   return { ok: true, effect: `${a.name} split; ${b.name} formed with ${Math.round(b.size)}k troops` };
 }
 
+/** Vad som händer om en armé avvecklas (visas innan och används av motorn). */
+export function disbandTerms(w: WorldState, a: Army) {
+  const c = w.countries[a.owner];
+  const war = isAtWar(w, a.owner);
+  const share = a.size / Math.max(1, troopTarget(w, a.owner));
+  return {
+    units: Math.round(unitsOf(w, a) * 10) / 10,
+    upkeep: Math.round(upkeepOf(w, a) * 10) / 10,
+    approval: war ? -Math.min(4, 1 + share * 6) : Math.min(3, 0.5 + share * 6),
+    stability: war ? -Math.min(3, 0.5 + share * 4) : 0,
+    growth: Math.min(0.4, ((a.size * 1000) / Math.max(1, c.stats.population * 1e6)) * 100 * 1.5),
+    war,
+  };
+}
+
 export function armyDisband(w: WorldState, armyId: string): ApplyResult {
   const a = w.armies.find((x) => x.id === armyId);
   if (!a) return { ok: false, error: "Unknown army" };
+  if (a.battle) return { ok: false, error: `${a.name} is in battle – break off the attack first` };
+  const t = disbandTerms(w, a);
   w.armies = w.armies.filter((x) => x !== a);
-  applyAll(w, [{ type: "spend", country: a.owner, pct: -Math.min(0.3, a.size / Math.max(80, w.countries[a.owner].stats.gdp)), label: `Demobilizing ${a.name}` }]);
-  return { ok: true, effect: `${a.name} disbanded; ${Math.round(a.size)}k troops demobilized` };
+  addArsenal(w, a.owner, t.units);
+  applyAll(w, [
+    { type: "stat", country: a.owner, stat: "approval", delta: t.approval },
+    ...(t.stability ? [{ type: "stat", country: a.owner, stat: "stability", delta: t.stability } as EngineAction] : []),
+    { type: "stat", country: a.owner, stat: "gdpGrowth", delta: t.growth },
+  ]);
+  return { ok: true, effect: `${a.name} disbanded: ${Math.round(a.size)}k soldiers go home${t.units ? `, ${t.units} units of equipment back in the arsenal` : ""}. Saves $${t.upkeep} bn a year in upkeep; approval ${t.approval >= 0 ? "+" : ""}${Math.round(t.approval * 10) / 10}` };
 }
 
 /** Flyg- och robotanfall mot fiendens starkaste armé. Allt dyrare och allt mindre verkningsfullt vid upprepning. */

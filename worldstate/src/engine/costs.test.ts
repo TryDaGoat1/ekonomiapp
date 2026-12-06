@@ -16,10 +16,10 @@ describe("kostnader för militära beslut", () => {
     expect(w.countries.UKR.stats.approval).toBeLessThan(ap0);
     const t2 = recruitTerms(w, "UKR");
     expect(t2.approval).toBeGreaterThan(t1.approval);
-    expect(t2.costPct).toBeGreaterThan(t1.costPct);
+    expect(t2.soldiersBn / t2.size).toBeGreaterThan(t1.soldiersBn / t1.size);
     expect(applyAll(w, [{ type: "army_recruit", country: "UKR" }]).errors).toEqual([]);
     const t3 = recruitTerms(w, "UKR");
-    expect(t3.costPct).toBeGreaterThan(t2.costPct);
+    expect(t3.soldiersBn / t3.size).toBeGreaterThan(t2.soldiersBn / t2.size);
     expect(applyAll(w, [{ type: "army_recruit", country: "UKR" }]).errors).toEqual([]);
     expect(recruitView(w, "UKR").warning).toMatch(/Army number 4/);
     expect(w.armies.filter((a) => a.owner === "UKR").length).toBe(before + 3);

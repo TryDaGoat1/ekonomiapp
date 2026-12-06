@@ -1,6 +1,7 @@
 /** Spelmotorns tidssteg. Allt tidsberoende sker här och bara när tiden går. */
 import { monthlyForeignDebt, monthlyHistory } from "./history";
 import { monthlyTrade } from "./trade";
+import { monthlyUpkeep } from "./forces";
 import { checkCampaign, monthlyProtests } from "./domestic";
 import { playerWarAny, wavering } from "./coalition";
 import { leaveWar } from "./war";
@@ -56,6 +57,7 @@ export function advanceDay(w: WorldState): TickReport {
     if (monthlyProtests(w)) domestic = "protest";
     monthlyForeignDebt(w);
     monthlyTrade(w);
+    monthlyUpkeep(w);
     monthlyHistory(w);
     const pw = playerWarAny(w);
     const quitter = pw ? wavering(w, pw) : null;

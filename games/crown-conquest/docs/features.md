@@ -1,0 +1,65 @@
+# Feature status
+
+Legend: **Verified** = tested in the browser (Playwright, Chromium) or covered by a unit test.
+**Implemented** = the code exists and compiles, but has not been tested in its own right in the browser.
+**Incomplete** = it works, with known gaps. **Planned** = not built.
+
+## Verified
+- Main menu (Continue, New, Load, Settings, Tutorial, Campaign Statistics, About) at 1280 px and 390 px.
+- New campaign: historical realm list with search, difficulty, campaign name; the game starts in about 1 s (world generation 0.9–1.3 s).
+- Autosave and Continue after a page reload (same date, same realm).
+- Top bar with resources and time controls. Pause, normal, fast and very fast speeds (very fast ≈ 1 game day per second on the strategic map).
+- Zoomable map from the whole of Europe down to individual soldiers (0.08–3000 px/km): terrain tiles, political overlay, borders, fog of war, settlements, town close-ups.
+- Recruiting, creating a formation from recruits and equipment, selecting formations (click, box select).
+- Orders: right-click move, right-drag line order for several formations.
+- Tactical battle: contact triggers a battle and the clock switches to battle time; the game pauses on battle start (setting); casualties, morale, routing, battle end with a winner and a notification.
+- Mobile at 390 px: compact top bar (scrolls sideways, tap to expand), bottom navigation, sections as sheets.
+- Unit tests: a full simulated year without breaking invariants (no negative stocks, populations or men), deterministic world generation, all settlements on land, pathfinding (Paris → Vienna by land, no land path London → Paris).
+- `tsc --noEmit` and `vite build` pass.
+
+## Implemented (not separately browser-tested)
+- **Kingdom:** overview, capital, settlements, wars, stability.
+- **Population:** classes, growth, migration and organic settlement growth, food consumption, happiness and its causes.
+- **Manpower:** service-rate laws, emergency measures (levy, conscription), recruits awaiting equipment.
+- **Economy:** taxes and policies with previews and delay, monthly ledger, debt instead of game over (credit limit, interest, effects at excessive debt).
+- **Production:** workshops, queue (up/down, pause, repeat, cancel), labour, ETA; raw materials food, wood, iron and stone.
+- **Trade:** market buying and selling, trade partners (not with enemies at war).
+- **Military:**
+  - formation templates;
+  - split, merge, reinforce and disband formations;
+  - training and drill in quarters, training cap from buildings and technology;
+  - supply carried and supply from your own settlements;
+  - ammunition;
+  - commanders with skill and traits.
+- **Orders:** move, attack, charge, defend, hold, fortify, patrol, retreat, regroup, pursue, follow, guard, siege, garrison, face. Formation shapes and fire modes.
+- **Combat factors:** terrain, slope, weather and mud, fatigue, flanks and rear, charge bonus, armour against weapon, entrenchment.
+- **Battle reports:** factors, casualties, ammunition and a replay drawn from snapshots.
+- **Sieges and capture:** surrender chance, occupation, control of regions, moving the capital, a kingdom being eliminated.
+- **Construction:** walls, palisades, towers, roads, bridges and camps placed on the map (point to point, chained).
+- **Naval:** shipbuilding, fleets, embarking and disembarking.
+- **Diplomacy:** relations; proposals (alliance, defensive alliance, non-aggression, military access, trade agreements, purchase and sale, peace with ceded settlements, gold and vassalage, ceasefire, tribute, vassalage, prisoner exchange) with an AI verdict preview; declaring war; war score.
+- **AI:** personalities (aggressive, defensive, expansionist, mercantile, cautious), economy, recruitment, war decisions, tactical AI in battle, rebels.
+- **Research:** technology tree, research points from the economy.
+- **Intelligence:** fog of war per observer (formations, settlements, towers), estimates of the enemy's strength with uncertainty (±) and the age of each observation.
+- **Weather and seasons:** rain, snow, mud and reduced visibility.
+- **Events:** event choices with consequences, logged in the chronicle.
+- **Reports:** notifications with category filters, battles, chronicle, statistics graphs.
+- **Map modes:** political, terrain, resources, population, trade, intelligence, supply, control.
+- **Tutorial:** 8 interactive steps.
+- **Saves:** several slots plus autosave; campaign statistics across games.
+- **Custom realm:** your own name, colour, flag (division and charge) and starting settlement.
+
+## Incomplete / known limitations
+- **Save size:** about 0.5 MB of JSON per save, so roughly 4–5 slots fit in the browser's localStorage. Saving reports an error when it is full. Planned: compression or IndexedDB.
+- **Balance:** combat, the economy and the AI are untuned. In the test battle, 2,600 English soldiers broke against 3,850 French in about 2.5 game hours, which is plausible but untested in other scenarios.
+- **Label collision:** formation labels can overlap when several formations stand close together at middle zoom.
+- **Camera:** does not follow a battle automatically; you click the notification to fly there.
+- **Tests:** only 4 unit tests cover the simulation. The battle, siege and diplomacy logic lacks its own tests.
+- **Mobile:** the long-press order menu, pinch zoom and the FAB box select are implemented but only checked in emulation, not on a physical device.
+- **Performance:** not measured on weak phones; the simulation has a budget of 14 ms per frame and slows down rather than lags.
+
+## Planned
+- Smarter AI army coordination (concentrating several armies, flanking at the operational level).
+- Battle replay with scrubbing and speed.
+- Better art (see `assets.md`) and sound.
+- Save compression and export/import to file.

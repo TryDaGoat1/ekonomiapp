@@ -57,11 +57,7 @@ export class TerrainRenderer {
   /** Colour of the ground at a point. detail 0..1 controls the noise scale. */
   colorAt(x: number, y: number, detail: number): RGB {
     const w = this.world, seed = w.seed;
-    // jittered sampling gives organic boundaries between terrain types
-    const jx = (valueNoise(x / 9, y / 9, seed + 101) - 0.5) * CELL_KM * 1.3;
-    const jy = (valueNoise(x / 9, y / 9, seed + 102) - 0.5) * CELL_KM * 1.3;
-    const i = w.idx(x + jx, y + jy);
-    const t = w.terrain[i];
+    const t = this.terrainJ(x, y);
     let base = PAL[t];
     if (t === T.Sea) {
       const cd = w.coastDist[w.idx(x, y)];
@@ -83,6 +79,17 @@ export class TerrainRenderer {
     if (t === T.Mountains && e > 0.58) base = mix(base, PAL[T.Peaks], (e - 0.58) * 4);
     const n = (valueNoise(x / (6 - detail * 5), y / (6 - detail * 5), seed + 9) - 0.5) * 18 + (valueNoise(x / 60, y / 60, seed + 3) - 0.5) * 14;
     return [base[0] * shade + n, base[1] * shade + n, base[2] * shade + n * 0.6];
+  }
+
+  /** Terrain with jittered sampling: organic boundaries between terrain types at every zoom. */
+  terrainJ(x: number, y: number): T {
+    const seed = this.world.seed;
+    const jx = (valueNoise(x / 9, y / 9, seed + 101) - 0.5) * CELL_KM * 1.3 + (valueNoise(x / 1.1, y / 1.1, seed + 103) - 0.5) * 1.1;
+    const jy = (valueNoise(x / 9, y / 9, seed + 102) - 0.5) * CELL_KM * 1.3 + (valueNoise(x / 1.1, y / 1.1, seed + 104) - 0.5) * 1.1;
+    const t = this.world.terrain[this.world.idx(x + jx, y + jy)];
+    // keep coasts where the coastline ink is
+    if ((t === T.Sea) !== (this.world.terrain[this.world.idx(x, y)] === T.Sea)) return this.world.terrain[this.world.idx(x, y)];
+    return t;
   }
 
   private seaDepth(x: number, y: number): number {
@@ -131,8 +138,10 @@ export class TerrainRenderer {
 
   pending(): number { return this.queue.length; }
 
+  /** Cached tile without queueing. */
+  peek(key: string): HTMLCanvasElement | undefined { return this.cache.get(key); }
+
   private renderTile(level: number, tx: number, ty: number): HTMLCanvasElement {
-    const w = this.world;
     const scale = TerrainRenderer.scale(level);
     const km = TILE / scale;
     const x0 = tx * km, y0 = ty * km;
@@ -148,8 +157,7 @@ export class TerrainRenderer {
         const x = x0 + ((px + 0.5) / res) * km, y = y0 + ((py + 0.5) / res) * km;
         let [r, g, b] = this.colorAt(x, y, detail);
         if (scale >= 24) {
-          const i = w.idx(x, y);
-          const t = w.terrain[i];
+          const t = this.terrainJ(x, y);
           if (t === T.Farmland) {
             // strip fields at close range
             const bx = Math.floor(x / 0.35), by = Math.floor(y / 0.25);
@@ -240,7 +248,7 @@ export class TerrainRenderer {
         for (let gy = gy0 - 1; gy < gy0 + n; gy++)
           for (let gx = gx0 - 1; gx < gx0 + n; gx++) {
             const x = (gx + hash2(gx, gy, 21)) * spacing, y = (gy + hash2(gx, gy, 22)) * spacing;
-            const t = w.terrainAt(x, y);
+            const t = this.terrainJ(x, y);
             const dense = t === T.DenseForest;
             if (!(dense || t === T.LightForest)) {
               if ((t === T.Plains || t === T.Farmland) && hash2(gx, gy, 23) > 0.985) tree(ctx, (x - x0) * scale, (y - y0) * scale, spacing * scale * 0.5, false);

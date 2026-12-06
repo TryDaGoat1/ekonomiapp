@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1e1610" />
+    <title>Crown &amp; Conquest</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' fill='%231e1610'/%3E%3Cpath d='M3 18h18M4 18l-1-11 5 4 4-7 4 7 5-4-1 11' fill='none' stroke='%23d9b765' stroke-width='2'/%3E%3C/svg%3E" />
+    <style>
+      html, body { margin: 0; background: #1e1610; color: #ece0c2; font-family: Georgia, serif; }
+      #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; }
+      #loading h1 { font-size: 34px; color: #d9b765; margin: 0; font-weight: 700; }
+      #loading p { color: #cdbb92; }
+      #loading .loading-bar { width: 260px; height: 6px; border: 1px solid #6e5a2e; margin: 0 auto; }
+      #loading .loading-bar > i { display: block; height: 100%; width: 5%; background: #b0904a; transition: width 300ms; }
+    </style>
+  </head>
+  <body>
+    <div id="loading"><div><h1>Crown &amp; Conquest</h1><p>Surveying the lands of Europe…</p><div class="loading-bar"><i></i></div></div></div>
+    <noscript>Crown &amp; Conquest needs JavaScript.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

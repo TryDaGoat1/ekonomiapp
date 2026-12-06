@@ -149,7 +149,8 @@ export function createGame(world: World, opt: NewGameOptions): GameState {
     k.equip.helmet = Math.round(adults * 0.0005); k.equip.saddle = Math.round(adults * 0.0001);
     k.equip.wagon = 6;
     k.manpower = Math.round(adults * 0.5 * 0.75 * 0.012);
-    k.recruits = 0;
+    k.recruits = Math.min(400, Math.round(k.manpower * 0.1)); // a mustered company awaiting equipment
+    k.manpower -= k.recruits;
     if (k.player && opt.difficulty === "easy") k.manpower = Math.round(k.manpower * 1.5);
     for (const other of st.order) if (other !== id) k.relations[other] = 0;
 

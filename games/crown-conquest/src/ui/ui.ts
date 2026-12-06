@@ -13,7 +13,7 @@ import { WEATHER_INFO, weatherAt } from "../sim/weather";
 import { renderContext, contextActions } from "./context";
 import { $, $$, el, esc, isMobile, setHtml } from "./dom";
 import { Input } from "./input";
-import { SECTIONS, renderSection, sectionActions, type SectionId } from "./panels";
+import { SECTIONS, renderSection, secPic, sectionActions, type SectionId } from "./panels";
 import { Tutorial } from "./tutorial";
 
 export type Action = (g: Game, arg: string, el: HTMLElement) => void;
@@ -46,7 +46,7 @@ export class UI {
     this.top = el("div", "topbar");
     this.nav = el("nav", "sidenav");
     this.panel = el("section", "panel parch hidden");
-    this.panel.innerHTML = `<div class="grip"></div><header><h2></h2><button class="btn icon small mobile-only" data-act="panelSize" aria-label="Resize panel">${icon("up", 16)}</button><button class="btn icon small" data-act="closePanel" aria-label="Close panel">${icon("close", 16)}</button></header><div class="body"></div>`;
+    this.panel.innerHTML = `<div class="grip"></div><header><span class="hem"></span><h2></h2><button class="btn icon small mobile-only" data-act="panelSize" aria-label="Resize panel">${icon("up", 16)}</button><button class="btn icon small" data-act="closePanel" aria-label="Close panel">${icon("close", 16)}</button></header><div class="body"></div>`;
     this.panelBody = this.panel.querySelector(".body")!;
     this.context = el("section", "context parch hidden");
     this.toasts = el("div", "toasts");
@@ -161,16 +161,17 @@ export class UI {
 
   // ------------------------------------------------------------ layout
   private buildNav(): void {
-    this.nav.innerHTML = SECTIONS.map((s) => `<button data-act="section" data-arg="${s.id}" data-sec="${s.id}">${icon(s.icon, 18)}<span>${s.name}</span><span class="badge hidden"></span></button>`).join("") +
-      `<div class="spacer"></div><button data-act="section" data-arg="game" data-sec="game">${icon("settings", 18)}<span>Game Menu</span></button>`;
-    const mob = [
-      { id: "kingdom", name: "Kingdom", icon: "crown" },
-      { id: "military", name: "Military", icon: "swords" },
-      { id: "production", name: "Production", icon: "anvil" },
-      { id: "reports", name: "Reports", icon: "scroll" },
+    const groups = [...new Set(SECTIONS.map((s) => s.group))];
+    this.nav.innerHTML = groups.map((gr) => `<div class="ng">${gr}</div>` + SECTIONS.filter((s) => s.group === gr).map((s) => `<button data-act="section" data-arg="${s.id}" data-sec="${s.id}">${secPic(s, 26)}<span>${s.name}</span><span class="badge hidden"></span></button>`).join("")).join("") +
+      `<div class="spacer"></div><button data-act="section" data-arg="game" data-sec="game">${secPic({ icon: "settings" }, 26)}<span>Game Menu</span></button>`;
+    const mob: { id: string; name: string; icon: string; em?: string }[] = [
+      { id: "military", name: "Military", icon: "swords", em: "shieldInfantry" },
+      { id: "production", name: "Production", icon: "anvil", em: "anvil" },
+      { id: "research", name: "Research", icon: "book", em: "book" },
+      { id: "kingdom", name: "Kingdom", icon: "crown", em: "castle" },
       { id: "more", name: "More", icon: "menu" },
     ];
-    this.bnav.innerHTML = mob.map((s) => `<button data-act="section" data-arg="${s.id}" data-sec="${s.id}">${icon(s.icon, 20)}<span>${s.name}</span><span class="badge hidden"></span></button>`).join("");
+    this.bnav.innerHTML = mob.map((s) => `<button data-act="section" data-arg="${s.id}" data-sec="${s.id}">${s.em ? secPic(s, 26) : icon(s.icon, 24)}<span>${s.name}</span><span class="badge hidden"></span></button>`).join("");
   }
 
   private buildModes(): void {
@@ -180,8 +181,9 @@ export class UI {
   openSection(id: SectionId | null): void {
     this.section = this.section === id && id !== null && !isMobile() ? id : id;
     this.panel.classList.toggle("hidden", !id);
+    this.panel.classList.toggle("wide", id === "research");
     $$("[data-sec]", this.g.root).forEach((b) => b.classList.toggle("on", b.dataset.sec === id));
-    if (id) { if (isMobile()) this.panelState = "half"; this.applyPanelState(); }
+    if (id) { if (isMobile()) this.panelState = id === "research" ? "full" : "half"; this.applyPanelState(); }
     this.dirtyPanel = true;
     this.tick();
     this.tutorial.onSection(id);
@@ -199,6 +201,7 @@ export class UI {
     if (this.section) {
       const meta = SECTIONS.find((s) => s.id === this.section) ?? { name: this.section === "more" ? "All Sections" : "Game Menu" };
       $("h2", this.panel).textContent = meta.name;
+      setHtml($(".hem", this.panel), "icon" in meta ? secPic(meta as { icon: string; em?: string }, 28) : secPic({ icon: this.section === "more" ? "menu" : "settings" }, 28));
       setHtml(this.panelBody, renderSection(this.g, this.section));
     }
     this.refreshContext();
@@ -217,7 +220,7 @@ export class UI {
   private refreshBadges(): void {
     const st = this.g.st;
     const unread = st.notes.filter((n) => !n.read && n.pri >= 2 && st.settings.notify[n.cat] !== false).length;
-    $$(`[data-sec="reports"] .badge`, this.g.root).forEach((b) => { b.textContent = String(unread); b.classList.toggle("hidden", !unread); });
+    $$(`[data-sec="reports"] .badge, [data-sec="more"] .badge`, this.g.root).forEach((b) => { b.textContent = String(unread); b.classList.toggle("hidden", !unread); });
     const events = st.events.filter((e) => e.kingdom === st.player).length;
     $$(`[data-sec="kingdom"] .badge`, this.g.root).forEach((b) => { b.textContent = String(events); b.classList.toggle("hidden", !events); });
   }
@@ -231,7 +234,7 @@ export class UI {
     const foodDays = k.stock.food / Math.max(0.001, foodNeedPerDay(st, k));
     const mil = soldiersOf(st, k.id);
     const tac = isTactical(st);
-    const r = (label: string, ico: string, v: string, tip: string, cls = "") => `<div class="r ${cls}" data-tip="${esc(tip)}"><span class="l">${icon(ico, 11)}${label}</span><span class="v">${v}</span></div>`;
+    const r = (label: string, ico: string, v: string, tip: string, cls = "") => `<div class="r ${cls}" data-tip="${esc(tip)}"><span class="l">${icon(ico, 11)}<em>${label}</em></span><span class="v">${v}</span></div>`;
     const lim = debtLimit(k);
     if (!this.top.firstChild) {
       this.top.innerHTML = `

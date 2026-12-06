@@ -22,9 +22,15 @@ export function setHtml(e: HTMLElement, html: string): boolean {
   const keepId = active && e.contains(active) ? active.dataset.k : undefined;
   const val = keepId ? active!.value : undefined;
   const scroll = e.scrollTop;
+  // inner scroll areas marked data-scroll keep their position across re-renders
+  const inner = Array.from(e.querySelectorAll<HTMLElement>("[data-scroll]")).map((n) => [n.dataset.scroll!, n.scrollLeft, n.scrollTop] as const);
   e.innerHTML = html;
   (e as HTMLElement & { _h?: string })._h = html;
   e.scrollTop = scroll;
+  for (const [key, l, t] of inner) {
+    const n = e.querySelector<HTMLElement>(`[data-scroll="${key}"]`);
+    if (n) { n.scrollLeft = l; n.scrollTop = t; }
+  }
   if (keepId) {
     const n = e.querySelector(`[data-k="${keepId}"]`) as HTMLInputElement | null;
     if (n) { n.value = val ?? n.value; n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch { /* not a text input */ } }

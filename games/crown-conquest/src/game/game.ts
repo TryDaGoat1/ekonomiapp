@@ -104,7 +104,7 @@ export class Game {
       }
     }
     this.map.work(this.map.dirty ? 6 : 12);
-    if (this.map.dirty || this.map.terrain.pending() > 0) this.map.render(this.st, this.view, now);
+    if (this.map.dirty) this.map.render(this.st, this.view, now);
     this.uiTimer += dt;
     if (this.uiTimer > 250) { this.uiTimer = 0; this.ui.tick(); }
     requestAnimationFrame(this.frame);

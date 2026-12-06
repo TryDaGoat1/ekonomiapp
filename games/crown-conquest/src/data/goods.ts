@@ -29,7 +29,6 @@ export interface Recipe {
   gold: number;
   res: Partial<Record<ResId, number>>;
   labour: number; // workshop worker-days per item
-  tech?: string; // research required
   batch?: number; // items produced per unit of the recipe (ammunition)
 }
 
@@ -67,20 +66,20 @@ export const RECIPES: Record<ProdItem, Recipe> = {
   arrows: { gold: 0.2, res: { wood: 0.3, iron: 0.1 }, labour: 0.5 },
   bolts: { gold: 0.2, res: { wood: 0.25, iron: 0.15 }, labour: 0.5 },
   lightArmour: { gold: 2, res: { cloth: 2, leather: 1, iron: 0.5 }, labour: 8 },
-  heavyArmour: { gold: 10, res: { iron: 6, charcoal: 4, leather: 1 }, labour: 40, tech: "plate" },
+  heavyArmour: { gold: 10, res: { iron: 6, charcoal: 4, leather: 1 }, labour: 40 },
   helmet: { gold: 1, res: { iron: 1, charcoal: 0.5 }, labour: 4 },
   cavalryKit: { gold: 3, res: { wood: 1, leather: 2, iron: 1 }, labour: 10 },
   saddle: { gold: 1, res: { leather: 2, wood: 0.5 }, labour: 4 },
-  handgun: { gold: 6, res: { iron: 3, charcoal: 2, wood: 0.5 }, labour: 15, tech: "handgonnes" },
+  handgun: { gold: 6, res: { iron: 3, charcoal: 2, wood: 0.5 }, labour: 15 },
   shot: { gold: 0.3, res: { gunpowder: 0.2, iron: 0.1 }, labour: 0.5 },
-  cannon: { gold: 120, res: { iron: 40, charcoal: 30, wood: 5 }, labour: 300, tech: "bombards" },
+  cannon: { gold: 120, res: { iron: 40, charcoal: 30, wood: 5 }, labour: 300 },
   cannonShot: { gold: 2, res: { stone: 1, iron: 0.3, gunpowder: 1 }, labour: 2 },
   catapult: { gold: 40, res: { wood: 30, iron: 3, leather: 2 }, labour: 100 },
   trebuchet: { gold: 90, res: { wood: 80, iron: 6, stone: 5 }, labour: 300 },
   siegeKit: { gold: 6, res: { wood: 10, iron: 1 }, labour: 20 },
   wagon: { gold: 6, res: { wood: 6, iron: 1, leather: 1 }, labour: 12 },
   charcoal: { gold: 0.1, res: { wood: 2 }, labour: 0.5 },
-  gunpowder: { gold: 0.5, res: { saltpetre: 0.75, sulphur: 0.25, charcoal: 0.25 }, labour: 1, tech: "corning" },
+  gunpowder: { gold: 0.5, res: { saltpetre: 0.75, sulphur: 0.25, charcoal: 0.25 }, labour: 1 },
 };
 
 export const PROD_NAME = (i: ProdItem): string =>

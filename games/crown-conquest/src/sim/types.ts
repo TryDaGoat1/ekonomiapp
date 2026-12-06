@@ -82,6 +82,7 @@ export interface Kingdom {
   craftsmen: number; // civilian craftsmen last day
   tech: string[];
   research: string | null;
+  researchQueue?: string[]; // next subjects, researched in order
   researchProgress: number;
   researchBudget: number; // gold per month
   relations: Record<string, number>;

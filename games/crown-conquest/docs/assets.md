@@ -8,7 +8,7 @@ Everything is currently drawn procedurally (canvas) or as SVG paths in code, so 
 | Terrain textures: farmland, meadow, forest floor, hills, mountains, marsh, sand, snow | seamless PNG/WebP | 256×256, 2 variants each | `render/terrain.ts` colour noise |
 | Sea texture with waves, plus a coast edge | seamless PNG | 256×256 | flat sea colour |
 | Tree sprites: deciduous, conifer, scrub | PNG with alpha | 32×32, 3 variants each | circle trees |
-| House sprites seen from above: cottage, townhouse, church, guildhall | PNG with alpha | 24–48 px | rectangles in town close-ups |
+| House and roof textures seen from above: townhouse, church, guildhall | PNG with alpha | 24–48 px | roof-coloured plots in `render/town.ts` |
 | Castle, city wall, palisade, tower, bridge, camp | SVG or PNG | 64×64 icon + tileable wall segment 32×16 | lines and markers for structures |
 | Compass rose and map cartouche | SVG | – | – (new decoration) |
 
@@ -16,7 +16,7 @@ Everything is currently drawn procedurally (canvas) or as SVG paths in code, so 
 | Asset | Format | Size | Replaces |
 |---|---|---|---|
 | Soldier seen from above per role (spear, pike, sword and shield, archer, crossbowman, handgunner, light and heavy cavalry, knight, artillery, wagon) | PNG sprite sheet | 8×8 and 16×16, 2 animation frames | dots at max zoom |
-| NATO-style role icons in a medieval style | SVG, 24×24 viewBox | – | `render/icons.ts` role icons |
+| Pictorial emblems for unit types, equipment and resources (two-tone, 48×48) | SVG, 48×48 viewBox | – | `render/emblems.ts` (exists, drawn in code) |
 | Ship seen from above: cog, carrack, galley | PNG with alpha | 32×64 | fleet markers |
 
 ## Interface

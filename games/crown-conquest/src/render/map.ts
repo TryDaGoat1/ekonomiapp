@@ -3,6 +3,7 @@
 
 import { clamp, fmt } from "../core/format";
 import { hash2 } from "../core/rng";
+import { baseRadius, drawTownGeo, townFrameStart, townGeo, townPending } from "./town";
 import { ROLE_INFO, isCavalry } from "../data/units";
 import { STRUCTS } from "../sim/construction";
 import { allied } from "../sim/control";
@@ -44,8 +45,6 @@ export type Hit = { kind: "formation"; id: number } | { kind: "settlement"; id: 
 interface Marker { kind: "formation" | "ghost"; ids: number[]; owner: string; x: number; y: number; men: number; role: string; sx: number; sy: number; age: number; routing: boolean }
 
 /** People living inside the town itself (the rest of the region's population is rural). */
-const townPop = (s: Settlement, pop: number): number => Math.min(pop * (s.kind === "city" ? 0.3 : s.kind === "town" ? 0.2 : 0.08), s.kind === "city" ? 120000 : s.kind === "town" ? 30000 : 4000);
-export const townRadius = (s: Settlement, pop: number): number => 0.1 + Math.sqrt(townPop(s, pop)) * 0.0029;
 
 const hexRgb = (h: string): [number, number, number] => {
   const n = parseInt(h.slice(1), 16);
@@ -60,7 +59,8 @@ export class MapView {
   mode: MapMode = "political";
   private overlay: HTMLCanvasElement;
   private overlaySig = "";
-  private borders: { realm: Path2D; province: Path2D } | null = null;
+  /** Border paths split into square chunks so only the visible ones are stroked. */
+  private borders: Map<number, { realm: Path2D; province: Path2D; x: number; y: number }> | null = null;
   private bordersSig = "";
   private fog: HTMLCanvasElement;
   private fogAt = -2;
@@ -181,7 +181,22 @@ export class MapView {
     if (sig === this.bordersSig && this.borders) return;
     this.bordersSig = sig;
     const w = this.world;
-    const realm = new Path2D(), province = new Path2D();
+    const chunks = new Map<number, { realm: Path2D; province: Path2D; x: number; y: number }>();
+    const CH = 100; // km per chunk side
+    const seg = (kind: number, ax: number, ay: number, bx: number, by: number): void => {
+      // long runs are cut at chunk edges so each piece lands in one chunk
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / CH));
+      for (let i = 0; i < steps; i++) {
+        const x0 = ax + ((bx - ax) * i) / steps, y0 = ay + ((by - ay) * i) / steps;
+        const x1 = ax + ((bx - ax) * (i + 1)) / steps, y1 = ay + ((by - ay) * (i + 1)) / steps;
+        const cx = Math.floor((x0 + x1) / 2 / CH), cy = Math.floor((y0 + y1) / 2 / CH);
+        const key = cy * 1000 + cx;
+        let c = chunks.get(key);
+        if (!c) { c = { realm: new Path2D(), province: new Path2D(), x: cx * CH, y: cy * CH }; chunks.set(key, c); }
+        const p = kind === 2 ? c.realm : c.province;
+        p.moveTo(x0, y0); p.lineTo(x1, y1);
+      }
+    };
     const ownerOf = (i: number) => { const r = w.region[i]; return r < 0 || w.terrain[i] <= T.Lake ? null : st.settlements[r]?.owner ?? null; };
     const C = CELL_KM;
     // horizontal runs of vertical edges and vertical runs of horizontal edges, merged
@@ -195,7 +210,7 @@ export class MapView {
           if (oa && ob) kind = oa !== ob ? 2 : w.region[a] !== w.region[b] ? 1 : 0;
         }
         if (kind !== runKind) {
-          if (runKind) { const p = runKind === 2 ? realm : province; p.moveTo(runStart * C, (y + 1) * C); p.lineTo(x * C, (y + 1) * C); }
+          if (runKind) seg(runKind, runStart * C, (y + 1) * C, x * C, (y + 1) * C);
           runStart = x; runKind = kind;
         }
       }
@@ -210,12 +225,12 @@ export class MapView {
           if (oa && ob) kind = oa !== ob ? 2 : w.region[a] !== w.region[b] ? 1 : 0;
         }
         if (kind !== runKind) {
-          if (runKind) { const p = runKind === 2 ? realm : province; p.moveTo((x + 1) * C, runStart * C); p.lineTo((x + 1) * C, y * C); }
+          if (runKind) seg(runKind, (x + 1) * C, runStart * C, (x + 1) * C, y * C);
           runStart = y; runKind = kind;
         }
       }
     }
-    this.borders = { realm, province };
+    this.borders = chunks;
   }
 
   /** Areas the player has not seen recently are veiled. */
@@ -255,32 +270,30 @@ export class MapView {
     this.drawTerrain();
     // world-space layers
     const wt = (): void => ctx.setTransform(dpr * cam.scale, 0, 0, dpr * cam.scale, dpr * (cam.w / 2 - cam.x * cam.scale), dpr * (cam.h / 2 - cam.y * cam.scale));
-    wt();
     if (this.mode !== "terrain") {
-      ctx.imageSmoothingEnabled = cam.scale * CELL_KM < 40;
       ctx.globalAlpha = cam.scale > 20 ? 0.35 : 1;
-      ctx.drawImage(this.overlay, 0, 0, this.world.W * CELL_KM, this.world.H * CELL_KM);
+      this.drawWorldImage(this.overlay, CELL_KM, cam.scale * CELL_KM < 40);
       ctx.globalAlpha = 1;
     }
+    wt();
     if (this.borders) {
       ctx.lineJoin = "round";
+      const [bx0, by0, bx1, by1] = cam.bounds(2);
+      const vis = [...this.borders.values()].filter((c) => c.x + 100 >= bx0 && c.x <= bx1 && c.y + 100 >= by0 && c.y <= by1);
       if (cam.scale > 0.6) {
         ctx.strokeStyle = "rgba(70,50,30,0.35)";
         ctx.lineWidth = 1 / cam.scale;
         ctx.setLineDash([3 / cam.scale, 3 / cam.scale]);
-        ctx.stroke(this.borders.province);
+        for (const c of vis) ctx.stroke(c.province);
         ctx.setLineDash([]);
       }
       ctx.strokeStyle = "rgba(60,30,20,0.85)";
       ctx.lineWidth = clamp(2.2 / cam.scale, 0.03, 50);
-      ctx.stroke(this.borders.realm);
+      for (const c of vis) ctx.stroke(c.realm);
     }
     this.drawStructures(st, v);
-    if (!v.revealAll) {
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(this.fog, 0, 0, this.fog.width * 2 * CELL_KM, this.fog.height * 2 * CELL_KM);
-    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!v.revealAll) this.drawWorldImage(this.fog, 2 * CELL_KM, true);
     this.drawSettlements(st, v);
     this.drawSupplyLinks(st);
     this.drawFleets(st, v);
@@ -290,9 +303,26 @@ export class MapView {
     this.dirty = false;
   }
 
+  /**
+   * Draws a world-covering image (1 source px = kmPerPx km) but only the part on
+   * screen, in screen space. Scaling the whole image and letting the canvas clip
+   * it costs a lot of raster work at high zoom.
+   */
+  private drawWorldImage(img: CanvasImageSource & { width: number; height: number }, kmPerPx: number, smooth: boolean): void {
+    const ctx = this.ctx, cam = this.cam;
+    const [x0, y0, x1, y1] = cam.bounds();
+    const sx0 = Math.max(0, Math.floor(x0 / kmPerPx) - 1), sy0 = Math.max(0, Math.floor(y0 / kmPerPx) - 1);
+    const sx1 = Math.min(img.width, Math.ceil(x1 / kmPerPx) + 1), sy1 = Math.min(img.height, Math.ceil(y1 / kmPerPx) + 1);
+    if (sx1 <= sx0 || sy1 <= sy0) return;
+    const [dx, dy] = cam.toScreen(sx0 * kmPerPx, sy0 * kmPerPx);
+    const k = kmPerPx * cam.scale;
+    ctx.imageSmoothingEnabled = smooth;
+    ctx.drawImage(img, sx0, sy0, sx1 - sx0, sy1 - sy0, dx, dy, (sx1 - sx0) * k, (sy1 - sy0) * k);
+  }
+
   private drawTerrain(): void {
     const cam = this.cam, ctx = this.ctx;
-    const maxLevel = 14;
+    const maxLevel = 16;
     const level = clamp(Math.round(Math.log2(cam.scale / 0.125) + 0.3), 0, maxLevel);
     const scale = TerrainRenderer.scale(level);
     const km = TILE / scale;
@@ -301,9 +331,7 @@ export class MapView {
     const tx0 = Math.max(0, Math.floor(x0 / km)), ty0 = Math.max(0, Math.floor(y0 / km));
     const tx1 = Math.min(Math.ceil(this.world.widthKm / km) - 1, Math.floor(x1 / km)), ty1 = Math.min(Math.ceil(this.world.heightKm / km) - 1, Math.floor(y1 / km));
     // fallback overview under everything
-    ctx.imageSmoothingEnabled = true;
-    const [ox, oy] = cam.toScreen(0, 0);
-    ctx.drawImage(this.terrain.overview, ox, oy, this.world.W * CELL_KM * cam.scale, this.world.H * CELL_KM * cam.scale);
+    this.drawWorldImage(this.terrain.overview, CELL_KM, true);
     const sz = km * cam.scale;
     for (let ty = ty0; ty <= ty1; ty++)
       for (let tx = tx0; tx <= tx1; tx++) {
@@ -350,16 +378,20 @@ export class MapView {
     const labels: [number, number, number, number][] = [];
     // larger settlements first so labels win
     const vis = st.settlements.filter((s) => s.x > x0 && s.x < x1 && s.y > y0 && s.y < y1);
+    townFrameStart();
     vis.sort((a, b) => popOf(b) - popOf(a));
     for (const s of vis) {
       const [sx, sy] = cam.toScreen(s.x, s.y);
       const k = st.kingdoms[s.controller];
       const capital = Object.values(st.kingdoms).some((q) => q.capital === s.id && q.alive);
       const pop = popOf(s);
-      if (s0 > 25) this.drawTown(st, s, sx, sy, pop);
+      const tpx = baseRadius(s) * s0; // town radius on screen
+      const town = tpx > 8;
+      const ext = town ? townGeo(this.world, s, capital).ext * s0 : 0;
+      if (town) this.drawTown(st, s, sx, sy, capital);
       const minScale = capital ? 0 : s.kind === "city" ? 0.22 : s.kind === "town" ? 0.45 : 0.8;
       if (s0 < minScale) continue;
-      const r = s0 > 25 ? 0 : clamp((s.kind === "city" ? 5 : s.kind === "town" ? 3.8 : 3.4) + Math.log10(pop / 10000 + 1) * 2 + (capital ? 1.5 : 0), 3, 9);
+      const r = tpx > 45 ? 0 : (town ? 0.7 : 1) * clamp((s.kind === "city" ? 5 : s.kind === "town" ? 3.8 : 3.4) + Math.log10(pop / 10000 + 1) * 2 + (capital ? 1.5 : 0), 3, 9);
       if (r > 0) {
         ctx.fillStyle = k?.color ?? "#777";
         ctx.strokeStyle = "#2b2116";
@@ -379,7 +411,7 @@ export class MapView {
         }
         if (s.owner !== s.controller) { ctx.strokeStyle = "#b8322a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, r + 4, 0, Math.PI * 2); ctx.stroke(); }
       }
-      if (s.siegeBy) this.drawSiegeRing(sx, sy, Math.max(r + 6, s0 > 25 ? townRadius(s, pop) * s0 * 1.2 : 0), st.minute);
+      if (s.siegeBy) this.drawSiegeRing(sx, sy, Math.max(r + 6, ext * 1.2), st.minute);
       if (v.settlement === s.id) { ctx.strokeStyle = "#f3d27a"; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(sx, sy, Math.max(r + 7, 12), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
       // label
       const showLabel = capital ? s0 > 0.13 : s0 > minScale * 1.5;
@@ -387,7 +419,7 @@ export class MapView {
       const size = capital ? 14 : s.kind === "city" ? 13 : 11.5;
       ctx.font = `${capital ? 700 : 600} ${size}px Cinzel, Georgia, serif`;
       const tw = ctx.measureText(s.name).width;
-      const ly = sy + Math.max(r, s0 > 25 ? townRadius(s, pop) * 1.1 * s0 : 0) + size + 2;
+      const ly = sy + Math.max(r, ext * 1.1) + size + 2;
       const box: [number, number, number, number] = [sx - tw / 2 - 2, ly - size, sx + tw / 2 + 2, ly + 3];
       if (labels.some((b) => !(b[2] < box[0] || b[0] > box[2] || b[3] < box[1] || b[1] > box[3]))) continue;
       labels.push(box);
@@ -401,6 +433,7 @@ export class MapView {
       ctx.fillText(s.name, sx, ly);
     }
     ctx.textAlign = "left";
+    if (townPending()) requestAnimationFrame(() => { this.dirty = true; });
   }
 
   private drawSiegeRing(x: number, y: number, r: number, minute: number): void {
@@ -413,83 +446,13 @@ export class MapView {
     ctx.setLineDash([]); ctx.lineDashOffset = 0;
   }
 
-  /** Close-up settlement: organically grown houses, streets, church and walls. */
-  private drawTown(st: GameState, s: Settlement, sx: number, sy: number, pop: number): void {
-    const ctx = this.ctx, sc = this.cam.scale;
-    const R = townRadius(s, pop); // km
-    const urbanPop = townPop(s, pop);
-    const streets = 4 + (s.id % 4);
-    const streetAng = (i: number) => hash2(s.id, i, 3) * Math.PI * 2;
-    // built-up area: an irregular blob following the main streets
-    ctx.fillStyle = "rgba(160,120,80,0.32)";
-    ctx.beginPath();
-    for (let i = 0; i <= 36; i++) {
-      const a = (i / 36) * Math.PI * 2;
-      let r = R * (0.62 + 0.25 * hash2(s.id, i % 36, 17));
-      for (let k = 0; k < streets; k++) { const d = Math.abs(((a - streetAng(k) + Math.PI * 3) % (Math.PI * 2)) - Math.PI); if (d < 0.35) r = Math.max(r, R * (1.05 - d)); }
-      const px = sx + Math.cos(a) * r * sc, py = sy + Math.sin(a) * r * sc;
-      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
-    }
-    ctx.fill();
-    // streets radiating from the market square
-    ctx.strokeStyle = "rgba(205,184,140,0.95)";
-    ctx.lineWidth = Math.max(1.2, 0.008 * sc);
-    for (let i = 0; i < streets; i++) {
-      const a = streetAng(i);
-      ctx.beginPath(); ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo(sx + Math.cos(a + 0.25) * R * 0.6 * sc, sy + Math.sin(a + 0.25) * R * 0.6 * sc, sx + Math.cos(a) * R * 1.3 * sc, sy + Math.sin(a) * R * 1.3 * sc);
-      ctx.stroke();
-    }
-    // houses: dense near the centre and along streets, thinning outward (organic growth)
-    const housePx = Math.max(2.2, 0.012 * sc);
-    const houses = Math.min(3000, Math.round(urbanPop / 7), Math.round((Math.PI * R * R * sc * sc) / (housePx * housePx * 3.2)));
-    for (let i = 0; i < houses; i++) {
-      const u = hash2(s.id * 13 + i, 1, 7);
-      let ang: number, d: number;
-      if (hash2(i, 3, 8) < 0.45) {
-        // along a street, offset to either side
-        const si = Math.floor(hash2(i, s.id, 9) * streets);
-        d = Math.sqrt(u) * R * 1.15;
-        const t = d / (R * 1.3);
-        const a = streetAng(si);
-        ang = a + 0.25 * 2 * t * (1 - t) + (hash2(i, 4, 8) > 0.5 ? 1 : -1) * Math.min(0.5, 0.025 / Math.max(0.05, d));
-      } else {
-        d = Math.pow(u, 0.9) * R * (0.6 + 0.3 * hash2(i, 9, 8));
-        ang = hash2(s.id * 13 + i, 2, 7) * Math.PI * 2;
-      }
-      const hx = s.x + Math.cos(ang) * d, hy = s.y + Math.sin(ang) * d;
-      const px = sx + (hx - s.x) * sc, py = sy + (hy - s.y) * sc;
-      if (px < -20 || py < -20 || px > this.cam.w + 20 || py > this.cam.h + 20) continue;
-      if (this.world.isWater(hx, hy)) continue;
-      const w = housePx * (0.8 + hash2(i, 5, 8) * 0.7), h = housePx * (0.55 + hash2(i, 6, 8) * 0.4);
-      ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
-      ctx.fillStyle = d < R * 0.4 ? "#a4513a" : hash2(i, 7, 8) > 0.5 ? "#b9774f" : "#9c6a48";
-      ctx.fillRect(-w / 2, -h / 2, w, h);
-      if (housePx > 6) { ctx.strokeStyle = "rgba(60,35,20,0.6)"; ctx.lineWidth = 0.6; ctx.strokeRect(-w / 2, -h / 2, w, h); ctx.beginPath(); ctx.moveTo(-w / 2, 0); ctx.lineTo(w / 2, 0); ctx.stroke(); }
-      ctx.restore();
-    }
-    // church / keep in the centre
-    ctx.fillStyle = s.kind === "castle" ? "#8d8677" : "#cfc4ad";
-    ctx.strokeStyle = "#3a2c1c";
-    ctx.lineWidth = 1;
-    const c = Math.max(5, 0.05 * sc);
-    ctx.fillRect(sx - c, sy - c * 0.5, c * 2, c); ctx.strokeRect(sx - c, sy - c * 0.5, c * 2, c);
-    ctx.fillRect(sx + c * 0.6, sy - c * 0.9, c * 0.6, c * 0.6); ctx.strokeRect(sx + c * 0.6, sy - c * 0.9, c * 0.6, c * 0.6);
-    // walls with towers; breaches show as gaps
-    if (s.fort >= 1) {
-      const wr = R * 1.06 * sc;
-      const stone = s.fort >= 2;
-      const intact = s.wallMax ? s.wallHp / s.wallMax : 1;
-      ctx.strokeStyle = stone ? "#7d776c" : "#7a5a36";
-      ctx.lineWidth = Math.max(2, (stone ? 0.012 : 0.006) * sc);
-      const segs = 24;
-      for (let i = 0; i < segs; i++) {
-        if (hash2(s.id, i, 41) > intact + 0.1) continue;
-        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
-        ctx.beginPath(); ctx.arc(sx, sy, wr, a0, a1); ctx.stroke();
-        if (stone && i % 3 === 0) { ctx.fillStyle = "#6b655b"; const tw = Math.max(3, 0.02 * sc); ctx.fillRect(sx + Math.cos(a0) * wr - tw / 2, sy + Math.sin(a0) * wr - tw / 2, tw, tw); }
-      }
-    }
+  /** Real-size town plan (see town.ts); returns the furthest wall point in km. */
+  private drawTown(st: GameState, s: Settlement, sx: number, sy: number, capital: boolean): void {
+    const g = townGeo(this.world, s, capital);
+    const m = g.ext * 2.2 * this.cam.scale;
+    if (sx < -m || sy < -m || sx > this.cam.w + m || sy > this.cam.h + m) return;
+    void st;
+    drawTownGeo(this.ctx, g, s, sx, sy, this.cam.scale, s.wallMax ? s.wallHp / s.wallMax : 1);
   }
 
   private drawStructures(st: GameState, _v: ViewState): void {
@@ -812,7 +775,7 @@ export class MapView {
     let bs: Settlement | null = null, bd = 1e9;
     for (const s of st.settlements) {
       const [px, py] = cam.toScreen(s.x, s.y);
-      const r = cam.scale > 25 ? Math.max(14, townRadius(s, popOf(s)) * cam.scale) : 12;
+      const r = Math.max(12, baseRadius(s) * cam.scale > 8 ? townGeo(this.world, s, Object.values(st.kingdoms).some((q) => q.capital === s.id && q.alive)).ext * cam.scale : 0);
       const d = Math.hypot(px - sx, py - sy);
       if (d < r && d < bd) { bd = d; bs = s; }
     }

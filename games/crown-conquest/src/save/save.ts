@@ -1,5 +1,6 @@
 // Save slots in localStorage. The world is regenerated from the seed, so a save holds only GameState.
 
+import { START_TECHS } from "../data/tech";
 import { CURRENT_VERSION } from "../sim/create";
 import type { GameState } from "../sim/types";
 import { fmtDate } from "../core/calendar";
@@ -66,6 +67,11 @@ function migrate(st: GameState): GameState {
   st.shipOrders ??= [];
   st.settings ??= { pauseOnBattle: true, autosaveDays: 30, notify: { war: true, military: true, economy: true, production: true, diplomacy: true, population: true, construction: true, event: true } };
   st.tutorial ??= { step: 0, done: true };
+  // research tree (v0.2): basics became technologies, and subjects can be queued
+  for (const k of Object.values(st.kingdoms)) {
+    for (const t of START_TECHS) if (!k.tech.includes(t)) k.tech.push(t);
+    k.researchQueue ??= [];
+  }
   return st;
 }
 

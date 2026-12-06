@@ -3,11 +3,12 @@
 
 import { fmtAge, fmtDate } from "../core/calendar";
 import { fmt, pct, signed } from "../core/format";
-import { EQUIPMENT, EQUIP_INFO, PROD_NAME, RECIPES, RESOURCES, RES_INFO, type EquipId, type ProdItem, type ResId } from "../data/goods";
+import { EQUIPMENT, EQUIP_INFO, RESOURCES, RES_INFO, type EquipId, type ResId } from "../data/goods";
 import { PERSONALITY_LABEL } from "../data/kingdoms";
-import { TECHS, TECH_BY_ID } from "../data/tech";
+import { TECH_BY_ID, itemUnlocked, missingChain, unlockTech } from "../data/tech";
 import { CREW_PER_GUN, ROLE_INFO, deriveRole, type Armour, type GunType, type Kit, type Weapon } from "../data/units";
 import type { Game } from "../game/game";
+import { emblem } from "../render/emblems";
 import { flagSvg } from "../render/flags";
 import { icon } from "../render/icons";
 import { AUTOSAVE, deleteSave, listSaves, saveGame, newSlotId, getPrefs, setPrefs } from "../save/save";
@@ -17,29 +18,34 @@ import { PROPOSAL_NAME, canDeclareWar, declareWar, evaluate, kingdomSummary, pro
 import { atWar, avgHappiness, debtLimit, eligibleAdults, foodNeedPerDay, happinessTarget, kingdomPop, manpowerCap, ownedSettlements, policyDelay, popOf, previewPolicy, serving, setPolicy, soldiersOf } from "../sim/economy";
 import { checkFormation, createFormation, equipmentNeeds, monthlyUpkeep, recruit, trainingCap, type FormationRequest } from "../sim/military";
 import { SHIPS, orderShip } from "../sim/naval";
-import { WORKERS_PER_WORKSHOP, addOrder, buyGoods, cancelOrder, etaDays, expandWorkshops, labourPerDay, moveOrder, priceOf, sellGoods, workshopCost, type Good } from "../sim/production";
+import { buyGoods, priceOf, sellGoods, type Good } from "../sim/production";
 import type { DevFocus, Kingdom, NoteCat, Policy, ShipType, StructureType } from "../sim/types";
 import { lineChart, bar } from "./charts";
 import { confirmBox, esc, modal } from "./dom";
+import { pic, productionActions, productionPanel } from "./production";
 import { showBattleReport } from "./reports";
+import { listAnd, researchActions, researchPanel } from "./research";
 import type { Action } from "./ui";
 
 export type SectionId = "kingdom" | "military" | "production" | "population" | "economy" | "trade" | "diplomacy" | "construction" | "research" | "intelligence" | "actions" | "reports" | "game" | "more";
 
-export const SECTIONS: { id: SectionId; name: string; icon: string }[] = [
-  { id: "kingdom", name: "Kingdom", icon: "crown" },
-  { id: "military", name: "Military", icon: "swords" },
-  { id: "production", name: "Production", icon: "anvil" },
-  { id: "population", name: "Population", icon: "people" },
-  { id: "economy", name: "Economy", icon: "coin" },
-  { id: "trade", name: "Trade", icon: "scales" },
-  { id: "diplomacy", name: "Diplomacy", icon: "dove" },
-  { id: "construction", name: "Construction", icon: "hammer" },
-  { id: "research", name: "Research", icon: "book" },
-  { id: "intelligence", name: "Intelligence", icon: "spy" },
-  { id: "actions", name: "Actions", icon: "flag" },
-  { id: "reports", name: "Reports", icon: "scroll" },
+export const SECTIONS: { id: SectionId; name: string; icon: string; em?: string; group: string }[] = [
+  { id: "kingdom", name: "Kingdom", icon: "crown", em: "castle", group: "Realm" },
+  { id: "population", name: "Population", icon: "people", em: "people", group: "Realm" },
+  { id: "economy", name: "Economy", icon: "coin", em: "coin", group: "Realm" },
+  { id: "trade", name: "Trade", icon: "scales", em: "ship", group: "Realm" },
+  { id: "actions", name: "Laws & Decrees", icon: "flag", group: "Realm" },
+  { id: "military", name: "Military", icon: "swords", em: "shieldInfantry", group: "War" },
+  { id: "production", name: "Production", icon: "anvil", em: "anvil", group: "War" },
+  { id: "construction", name: "Construction", icon: "hammer", em: "wall", group: "War" },
+  { id: "intelligence", name: "Intelligence", icon: "spy", em: "eye", group: "War" },
+  { id: "research", name: "Research", icon: "book", em: "book", group: "Crown" },
+  { id: "diplomacy", name: "Diplomacy", icon: "dove", group: "Crown" },
+  { id: "reports", name: "Reports", icon: "scroll", group: "Crown" },
 ];
+
+/** Section picture: emblem where one exists, else the line icon. */
+export const secPic = (s: { icon: string; em?: string }, size: number): string => (s.em ? emblem(s.em, size) : `<span class="secic" style="width:${size}px;height:${size}px">${icon(s.icon, Math.round(size * 0.72))}</span>`);
 
 const tabs = (g: Game, sec: string, list: [string, string][]): string => {
   const cur = g.ui.tab[sec] ?? list[0][0];
@@ -68,7 +74,8 @@ export function renderSection(g: Game, id: SectionId): string {
     case "actions": return actionsPanel(g, k);
     case "reports": return reportsPanel(g, k);
     case "game": return gameMenuPanel(g);
-    case "more": return `<div class="kgrid" style="grid-template-columns:1fr 1fr">${SECTIONS.map((s) => `<button class="btn" data-act="section" data-arg="${s.id}">${icon(s.icon)} ${s.name}</button>`).join("")}<button class="btn" data-act="section" data-arg="game">${icon("settings")} Game Menu</button></div>`;
+    case "more": return [...new Set(SECTIONS.map((s) => s.group))].map((gr) => `<h3>${gr}</h3><div class="tiles big">${SECTIONS.filter((s) => s.group === gr).map((s) => `<button class="tile" data-act="section" data-arg="${s.id}" data-sec="${s.id}">${secPic(s, 40)}<b>${s.name}</b><span class="badge hidden"></span></button>`).join("")}</div>`).join("") +
+      `<h3>Game</h3><div class="tiles big"><button class="tile" data-act="section" data-arg="game">${secPic({ icon: "settings" }, 40)}<b>Save & settings</b></button></div>`;
   }
 }
 
@@ -155,13 +162,19 @@ function militaryPanel(g: Game, k: Kingdom): string {
   if (t === "forces") {
     const fs = st.formations.filter((f) => f.owner === k.id);
     const upkeep = fs.reduce((a, f) => a + monthlyUpkeep(f, k), 0);
-    body = `<div class="row"><span class="grow note">${fs.length} formations · ${fmt(soldiersOf(st, k.id))} soldiers · upkeep ${fmt(upkeep)} gold/month</span></div>
-    <table><tr><th>Formation</th><th class="r">Men</th><th class="r">Train.</th><th class="r">Morale</th><th>Status</th></tr>
+    body = `<div class="stats">
+      <div class="stat">${emblem("shieldInfantry", 30)}<span><small>Formations</small><b>${fs.length}</b></span></div>
+      <div class="stat">${emblem("people", 30)}<span><small>Soldiers</small><b>${fmt(soldiersOf(st, k.id))}</b></span></div>
+      <div class="stat">${emblem("coin", 30)}<span><small>Upkeep / month</small><b>${fmt(upkeep)}</b></span></div></div>
     ${fs.map((f) => {
       const status = f.routing ? `<span class="bad">Routing</span>` : f.embarked != null ? "At sea" : f.base != null ? (f.drilling ? "Drilling in " : "Quartered in ") + esc(st.settlements[f.base]?.name ?? "") : f.path ? `${f.order.type === "attack" ? "Attacking" : "Marching"}` : f.order.type === "siege" ? "Besieging" : "In the field";
-      return `<tr class="list-item ${g.view.selected.has(f.id) ? "sel" : ""}" data-act="selFormation" data-arg="${f.id}"><td>${icon(ROLE_INFO[f.role].icon, 14)} ${esc(f.name)}<div class="note">${ROLE_INFO[f.role].name}</div></td><td class="r">${fmt(f.men)}</td><td class="r">${Math.round(f.training)}</td><td class="r ${f.morale < 30 ? "bad" : ""}">${Math.round(f.morale)}</td><td class="note">${status}</td></tr>`;
-    }).join("")}</table>
-    ${fs.length ? "" : `<p class="note">You have no formations. Recruit soldiers, then equip them into a formation.</p>`}`;
+      return `<button class="fcard ${g.view.selected.has(f.id) ? "sel" : ""}" data-act="selFormation" data-arg="${f.id}">${emblem(f.role, 38)}
+        <span class="grow"><span class="row" style="flex-wrap:nowrap"><b class="grow">${esc(f.name)}</b><span class="num">${fmt(f.men)}</span></span>
+        <span class="note">${ROLE_INFO[f.role].name} · ${status}</span>
+        <span class="mbars"><span data-tip="Morale ${Math.round(f.morale)}"><i class="${f.morale < 30 ? "bad" : ""}" style="width:${f.morale}%"></i></span><span data-tip="Training ${Math.round(f.training)}"><i class="tr" style="width:${f.training}%"></i></span></span></span></button>`;
+    }).join("")}
+    ${fs.length ? `<p class="note">Green bar: morale. Blue bar: training.</p>` : `<div class="empty">You have no formations. Recruit soldiers, then create a formation.</div>`}
+    <div class="row"><button class="btn primary" data-act="tab" data-arg="mil:create">${icon("plus", 14)} Create formation</button><button class="btn" data-act="tab" data-arg="mil:recruit">${icon("manpower", 14)} Recruit</button></div>`;
   } else if (t === "recruit") {
     const cap = manpowerCap(st, k), serv = serving(st, k);
     const n = F(g, "rec.n", "500");
@@ -200,87 +213,94 @@ function militaryPanel(g: Game, k: Kingdom): string {
   return tabs(g, "mil", [["forces", "Formations"], ["recruit", "Recruitment"], ["create", "Create formation"], ["commanders", "Commanders"], ["fleets", "Fleets"]]) + body;
 }
 
+/** Technologies still needed before a template can be equipped (items neither unlocked nor in stock). */
+function templateLocks(k: Kingdom, t: (typeof TEMPLATES)[number]): string[] {
+  const need = equipmentNeeds({ men: 1, kit: t.kit, guns: t.guns ?? 0, gunType: t.gunType ?? null, wagons: t.wagons ?? 0, ammoLoads: 1 });
+  const techs = new Set<string>();
+  for (const item of Object.keys(need)) {
+    if (!(item in EQUIP_INFO)) continue;
+    if (!itemUnlocked(k.tech, item) && k.equip[item as EquipId] <= 0) for (const c of missingChain(k.tech, unlockTech(item)!.id)) techs.add(c.id);
+  }
+  return [...techs];
+}
+
+const TEMPLATE_GROUPS: [string, string[]][] = [
+  ["Infantry", ["spear", "sword", "pike", "menAtArms"]],
+  ["Missile", ["archers", "xbow", "gun"]],
+  ["Cavalry", ["light", "knights", "horsebow", "scouts"]],
+  ["Support", ["cannon", "treb", "wagons"]],
+];
+
 function createFormationForm(g: Game, k: Kingdom): string {
   const st = g.st;
+  const tplId = F(g, "cf.tpl", "");
+  const tpl = TEMPLATES.find((x) => x.id === tplId);
+  const cards = TEMPLATE_GROUPS.map(([name, ids]) => `<h3>${name}</h3><div class="tiles">${ids.map((id) => {
+    const t = TEMPLATES.find((x) => x.id === id)!;
+    const locks = templateLocks(k, t);
+    const role = deriveRole(t.kit, t.guns ?? 0, t.gunType ?? null, t.wagons ?? 0);
+    return `<button class="tile ${locks.length ? "locked" : ""} ${tplId === id ? "sel" : ""}" data-act="template" data-arg="${id}">${emblem(role, 40)}<b>${t.name}</b><small>${locks.length ? `${icon("lock", 11)} ${esc(TECH_BY_ID[locks[locks.length - 1]].name)}` : ROLE_INFO[role].name}</small>${locks.length ? `<span class="lockb">${icon("lock", 14)}</span>` : ""}</button>`;
+  }).join("")}</div>`).join("");
+  const head = `<div class="stats">
+    <div class="stat">${emblem("people", 30)}<span><small>Recruits ready</small><b>${fmt(k.recruits)}</b></span></div>
+    <div class="stat">${emblem("drill", 30)}<span><small>Mustering</small><b>${fmt(k.mustering.reduce((a, m) => a + m.n, 0))}</b></span></div>
+  </div>${k.recruits < 50 ? `<div class="locked-msg">${icon("warning", 14)} Few recruits. Raise men under <a href="#" data-act="tab" data-arg="mil:recruit">Recruitment</a> first.</div>` : ""}
+  <h3 class="sec">1 · Choose unit type</h3>${cards}`;
+  if (!tpl && F(g, "cf.adv", "") !== "1") return `${head}<p class="note">Or <a href="#" data-act="cfAdv">compose custom equipment</a>.</p>`;
+  if (tpl) {
+    const locks = templateLocks(k, tpl);
+    if (locks.length) return `${head}<div class="dock"><div class="row" style="flex-wrap:nowrap">${emblem(deriveRole(tpl.kit, tpl.guns ?? 0, tpl.gunType ?? null, tpl.wagons ?? 0), 46)}<div class="grow"><b class="dt">${tpl.name}</b></div></div>
+      <div class="locked-msg">${icon("lock", 15)} You need to research ${listAnd(locks.map((id) => `<b>${esc(TECH_BY_ID[id].name)}</b>`))} first.</div>
+      <div class="row" style="margin-top:6px"><button class="btn primary" data-act="techGoto" data-arg="${locks[locks.length - 1]}">${icon("book", 15)} Open in research</button></div></div>`;
+  }
+
   const r = formRequest(g, k);
-  const errs = checkFormation(st, k, r);
+  const errs = checkFormation(st, k, r).filter((e) => !e.startsWith("Insufficient") && !e.startsWith("Not enough recruits"));
   const need = equipmentNeeds(r);
   const role = deriveRole(r.kit, r.guns, r.gunType, r.wagons);
   const mine = ownedSettlements(st, k.id);
   const cmds = st.commanders.filter((c) => c.owner === k.id && c.status === "active" && c.formation == null);
+  const have = (item: string) => (item === "horses" || item === "stone" ? k.stock[item as "horses" | "stone"] : k.equip[item as EquipId] ?? 0);
+  const nm = (item: string) => (item in EQUIP_INFO ? EQUIP_INFO[item as EquipId].plural : item[0].toUpperCase() + item.slice(1));
+  const rows = [["men", r.men, k.recruits] as [string, number, number], ...Object.entries(need).map(([i, n]) => [i, n, have(i)] as [string, number, number])];
+  const missing = rows.filter(([, n, h]) => h < n);
+  const check = `<div class="checklist">${rows.map(([i, n, h]) => {
+    const ok = h >= n;
+    const fix = ok ? "" : i === "men" ? `<button class="btn small" data-act="tab" data-arg="mil:recruit">Recruit</button>`
+      : i in EQUIP_INFO && itemUnlocked(k.tech, i) ? `<button class="btn small" data-act="produce" data-arg="${i}:${Math.ceil(n - h)}">Produce ${fmt(n - h)}</button>`
+      : i in EQUIP_INFO ? `<button class="btn small" data-act="techGoto" data-arg="${unlockTech(i)!.id}">${icon("lock", 12)} Research</button>`
+      : `<button class="btn small" data-act="section" data-arg="trade">Buy</button>`;
+    return `<div class="ck ${ok ? "ok" : "no"}">${i === "men" ? emblem("people", 26) : pic(i, 26)}<span class="grow">${i === "men" ? "Recruits" : nm(i)}</span><span class="num">${fmt(Math.floor(h))} / ${fmt(n)}</span>${ok ? `<span class="good">${icon("check", 14)}</span>` : fix}</div>`;
+  }).join("")}</div>`;
   const chk = (key: string, label: string, def: string) => `<label class="chip"><input type="checkbox" data-k="${key}" ${F(g, key, def) === "1" ? "checked" : ""}> ${label}</label>`;
-  return `
-  <p class="note">Recruits: <b>${fmt(k.recruits)}</b>. Choose a template or compose the equipment. The role follows from the equipment.</p>
-  <div class="row" style="gap:4px">${TEMPLATES.map((t) => `<button class="btn small" data-act="template" data-arg="${t.id}">${t.name}</button>`).join("")}</div>
-  <hr>
+  const adv = F(g, "cf.adv", "") === "1";
+  const custom = adv ? `<div class="card">
+    <div class="row"><label>Weapon<br><select data-k="cf.weapon">${(["none", "sword", "spear", "pike", "bow", "crossbow", "handgun"] as Weapon[]).map((w) => opt(w, w === "none" ? "None" : EQUIP_INFO[w].name, r.kit.weapon)).join("")}</select></label>
+      <label>Armour<br><select data-k="cf.armour">${opt("none", "None", r.kit.armour)}${opt("light", "Light", r.kit.armour)}${opt("heavy", "Plate", r.kit.armour)}</select></label>
+      <label>Ammunition<br><select data-k="cf.ammo">${["0", "1", "2", "3"].map((v) => opt(v, v === "0" ? "None" : `${v} load${v === "1" ? "" : "s"}`, String(r.ammoLoads))).join("")}</select></label></div>
+    <div class="row" style="margin-top:6px">${chk("cf.shield", "Shield", "1")}${chk("cf.helmet", "Helmet", "1")}${chk("cf.mounted", "Horse & saddle", "")}${chk("cf.lance", "Lance & barding", "")}</div>
+    <div class="row" style="margin-top:6px"><label>Guns<br><input type="number" min="0" max="40" data-k="cf.guns" value="${r.guns}" style="width:70px"></label>
+      <label>Type<br><select data-k="cf.gunType">${opt("cannon", "Bombard", F(g, "cf.gunType", "cannon"))}${opt("catapult", "Mangonel", F(g, "cf.gunType", "cannon"))}${opt("trebuchet", "Trebuchet", F(g, "cf.gunType", "cannon"))}</select></label>
+      <label>Wagons<br><input type="number" min="0" max="200" data-k="cf.wagons" value="${r.wagons}" style="width:70px"></label></div></div>` : "";
+  const sizes = r.guns || r.wagons ? [] : [100, 250, 500, 1000];
+  return `${head}
+  <h3 class="sec">2 · Size and quarters</h3>
   <div class="row"><label class="grow">Name<br><input type="text" data-k="cf.name" value="${esc(r.name)}" maxlength="40" style="width:100%"></label>
     <label>Men<br><input type="number" min="1" step="10" data-k="cf.men" value="${r.men}" style="width:90px"></label></div>
-  <div class="row" style="margin-top:6px">
-    <label>Weapon<br><select data-k="cf.weapon">${(["none", "sword", "spear", "pike", "bow", "crossbow", "handgun"] as Weapon[]).map((w) => opt(w, w === "none" ? "None" : EQUIP_INFO[w === "bow" ? "bow" : w].name, r.kit.weapon)).join("")}</select></label>
-    <label>Armour<br><select data-k="cf.armour">${opt("none", "None", r.kit.armour)}${opt("light", "Light", r.kit.armour)}${opt("heavy", "Plate", r.kit.armour)}</select></label>
-    <label>Ammunition<br><select data-k="cf.ammo">${opt("0", "None", String(r.ammoLoads))}${opt("1", "1 load", String(r.ammoLoads))}${opt("2", "2 loads", String(r.ammoLoads))}${opt("3", "3 loads", String(r.ammoLoads))}</select></label>
-  </div>
-  <div class="row" style="margin-top:6px">${chk("cf.shield", "Shield", "1")}${chk("cf.helmet", "Helmet", "1")}${chk("cf.mounted", "Horse & saddle", "")}${chk("cf.lance", "Lance & barding", "")}</div>
-  <div class="row" style="margin-top:6px">
-    <label>Guns<br><input type="number" min="0" max="40" data-k="cf.guns" value="${r.guns}" style="width:70px"></label>
-    <label>Type<br><select data-k="cf.gunType">${opt("cannon", "Bombard", F(g, "cf.gunType", "cannon"))}${opt("catapult", "Mangonel", F(g, "cf.gunType", "cannon"))}${opt("trebuchet", "Trebuchet", F(g, "cf.gunType", "cannon"))}</select></label>
-    <label>Wagons<br><input type="number" min="0" max="200" data-k="cf.wagons" value="${r.wagons}" style="width:70px"></label>
-  </div>
+  ${sizes.length ? `<div class="row" style="margin-top:4px">${sizes.map((n) => `<button class="btn small ${r.men === n ? "on" : ""}" data-act="cfMen" data-arg="${n}">${n}</button>`).join("")}<button class="btn small" data-act="cfMen" data-arg="max">All ready</button></div>` : ""}
   <div class="row" style="margin-top:6px">
     <label class="grow">Quarters<br><select data-k="cf.base" style="width:100%">${mine.map((s) => opt(String(s.id), s.name, String(r.base))).join("")}</select></label>
     <label class="grow">Commander<br><select data-k="cf.cmd" style="width:100%">${opt("", "None", F(g, "cf.cmd", ""))}${cmds.map((c) => opt(String(c.id), `${c.name} (skill ${c.skill})`, F(g, "cf.cmd", ""))).join("")}</select></label>
   </div>
-  <div class="card"><b>${icon(ROLE_INFO[role].icon, 15)} ${ROLE_INFO[role].name}</b>
-    <div class="note">Needs: ${Object.entries(need).map(([i, n]) => `${fmt(n)} ${i}`).join(", ") || "nothing but men"}${r.guns && r.gunType ? ` · crew ${r.guns * CREW_PER_GUN[r.gunType]}` : ""}</div>
-    <div class="note">Upkeep about ${fmt(r.men * k.policy.wage + r.guns * 15 + r.wagons * 2)} gold/month</div></div>
+  <h3 class="sec">3 · Equipment</h3>
+  <div class="row" style="flex-wrap:nowrap">${emblem(role, 34)}<div class="grow"><b>${ROLE_INFO[role].name}</b><div class="note">Upkeep about ${fmt(r.men * k.policy.wage + r.guns * 15 + r.wagons * 2)} gold/month${r.guns && r.gunType ? ` · ${r.guns * CREW_PER_GUN[r.gunType]} crew` : ""}</div></div>
+    <button class="btn small ${adv ? "on" : ""}" data-act="cfAdv">${icon("settings", 14)} Custom</button></div>
+  ${custom}${check}
   ${errs.map((e) => `<div class="err">${esc(e)}</div>`).join("")}
-  <button class="btn primary" data-act="createFormation" ${errs.length ? "disabled" : ""}>Create formation</button>
-  <p class="note">New formations start with little training. They drill while quartered in a settlement until you deploy them.</p>`;
+  <button class="btn primary wide" data-act="createFormation" ${errs.length || missing.length ? "disabled" : ""}>${icon("flag", 15)} ${missing.length ? `Missing ${missing.length} item${missing.length > 1 ? "s" : ""}` : "Raise formation"}</button>
+  <p class="note">New formations start with little training. They drill while quartered until you deploy them.</p>`;
 }
 
-// ------------------------------------------------------------------ Production
-function productionPanel(g: Game, k: Kingdom): string {
-  const st = g.st;
-  const lab = labourPerDay(k);
-  const wc = workshopCost(k);
-  const items: ProdItem[] = [...EQUIPMENT, "charcoal", "gunpowder"];
-  const item = F(g, "prod.item", "spear") as ProdItem;
-  const r = RECIPES[item];
-  const t = curTab(g, "prod", "queue");
-  let body = "";
-  if (t === "queue") {
-    body = `<div class="kv">
-      <span>Military workshops</span><span>${k.workshops} (${fmt(k.workshops * WORKERS_PER_WORKSHOP)} places)</span>
-      <span>Craftsmen available</span><span>${fmt(k.craftsmen * 0.25)}</span>
-      <span>Labour per day</span><span>${fmt(lab, 1)} worker-days</span></div>
-    <div class="row" style="margin:6px 0"><button class="btn small" data-act="expandWorkshops">${icon("plus", 14)} Expand workshops (${fmt(wc.gold)}g, ${wc.wood} wood, ${wc.stone} stone)</button></div>
-    <h3>New order</h3>
-    <div class="row"><select data-k="prod.item">${items.map((i) => opt(i, PROD_NAME(i) + (RECIPES[i].tech && !k.tech.includes(RECIPES[i].tech!) ? " (needs research)" : ""), item)).join("")}</select>
-      <input type="number" min="1" data-k="prod.qty" value="${esc(F(g, "prod.qty", "100"))}" style="width:80px" aria-label="Quantity">
-      <label class="chip"><input type="checkbox" data-k="prod.repeat" ${F(g, "prod.repeat", "") ? "checked" : ""}> Repeat</label>
-      <button class="btn primary" data-act="addOrder">Queue</button></div>
-    <div class="note">Each: ${r.gold} gold${Object.entries(r.res).map(([res, n]) => `, ${n} ${res}`).join("")}, ${r.labour} worker-days.</div>
-    <h3>Queue</h3>
-    ${k.production.length ? k.production.map((o, i) => {
-      const rr = RECIPES[o.item];
-      const frac = rr.labour ? o.progress / rr.labour : 0;
-      const eta = etaDays(k, o);
-      return `<div class="card"><div class="row"><b class="grow">${PROD_NAME(o.item)} ${o.done}/${o.qty}${o.repeat ? " ↻" : ""}</b>
-        <button class="btn icon small" data-act="prodUp" data-arg="${o.id}" ${i === 0 ? "disabled" : ""} aria-label="Raise priority">${icon("up", 14)}</button>
-        <button class="btn icon small" data-act="prodDown" data-arg="${o.id}" ${i === k.production.length - 1 ? "disabled" : ""} aria-label="Lower priority">${icon("down", 14)}</button>
-        <button class="btn icon small" data-act="prodPause" data-arg="${o.id}" aria-label="${o.paused ? "Resume" : "Pause"}">${icon(o.paused ? "play" : "pause", 14)}</button>
-        <button class="btn icon small" data-act="prodRepeat" data-arg="${o.id}" aria-label="Toggle repeat">${icon("patrol", 14)}</button>
-        <button class="btn icon small danger" data-act="prodCancel" data-arg="${o.id}" aria-label="Cancel">${icon("trash", 14)}</button></div>
-        ${bar(frac)}
-        <div class="note">${o.paused ? "Paused" : o.waiting ? `<span class="warn">${esc(o.waiting)}</span>` : `${fmt(o.workers, 1)} worker-days/day · done in ${isFinite(eta) ? Math.ceil(eta) + " days" : "–"}`}</div></div>`;
-    }).join("") : `<p class="note">Nothing in production.</p>`}`;
-  } else {
-    body = `<table><tr><th>Equipment</th><th class="r">Stock</th></tr>${EQUIPMENT.map((e) => `<tr><td data-tip="${esc(EQUIP_INFO[e].desc)}">${EQUIP_INFO[e].plural}</td><td class="r">${fmt(k.equip[e])}</td></tr>`).join("")}</table>
-    <h3>Resources</h3><table><tr><th>Resource</th><th class="r">Stock</th><th class="r">Last month</th></tr>${RESOURCES.map((r2) => `<tr><td>${RES_INFO[r2].name}</td><td class="r">${fmt(k.stock[r2])}</td><td class="r ${(k.flowLast[r2] ?? 0) < 0 ? "bad" : "good"}">${signed(k.flowLast[r2] ?? 0)}</td></tr>`).join("")}</table>`;
-  }
-  void st;
-  return tabs(g, "prod", [["queue", "Workshops"], ["stock", "Stockpiles"]]) + body;
-}
 
 // ------------------------------------------------------------------ Population
 function populationPanel(g: Game, k: Kingdom): string {
@@ -440,23 +460,6 @@ function constructionPanel(g: Game, k: Kingdom): string {
   <p class="note">Builders: 120 worker-days per day per project, plus 30% of the men of any idle formation within 2 km.</p>`;
 }
 
-// ------------------------------------------------------------------ Research
-function researchPanel(g: Game, k: Kingdom): string {
-  const cur = k.research ? TECH_BY_ID[k.research] : null;
-  const cats = [...new Set(TECHS.map((t) => t.cat))];
-  return `
-  ${cur ? `<div class="card"><b>Researching: ${cur.name}</b>${bar(k.researchProgress / cur.cost)}<div class="note">${fmt(k.researchProgress)} / ${fmt(cur.cost)} points</div></div>` : `<p class="note">No research in progress. Choose a subject below.</p>`}
-  <div class="card"><div class="row"><b class="grow">Research budget</b><span>${F(g, "res.budget", String(k.researchBudget))} gold/month</span></div>
-  <input type="range" min="0" max="3000" step="50" data-k="res.budget" value="${F(g, "res.budget", String(k.researchBudget))}" aria-label="Research budget">
-  ${Number(F(g, "res.budget", String(k.researchBudget))) !== k.researchBudget ? `<button class="btn small primary" data-act="resBudget">Apply</button>` : ""}
-  <div class="note">Points per day ≈ 0.6 + craftsmen/60,000 + budget/60.</div></div>
-  ${cats.map((c) => `<h3>${c}</h3>${TECHS.filter((t) => t.cat === c).map((t) => {
-    const have = k.tech.includes(t.id);
-    const can = !have && t.req.every((r) => k.tech.includes(r));
-    return `<div class="card"><div class="row"><b class="grow">${t.name}</b>${have ? `<span class="chip good">Known</span>` : k.research === t.id ? `<span class="chip">In progress</span>` : `<button class="btn small" data-act="research" data-arg="${t.id}" ${can ? "" : "disabled"}>Research (${fmt(t.cost)})</button>`}</div><div class="note">${esc(t.desc)}${t.req.length && !have ? ` Requires: ${t.req.map((r) => TECH_BY_ID[r].name).join(", ")}.` : ""}</div></div>`;
-  }).join("")}`).join("")}`;
-}
-
 // ------------------------------------------------------------------ Intelligence
 function intelligencePanel(g: Game, k: Kingdom): string {
   const st = g.st;
@@ -555,6 +558,10 @@ function gameMenuPanel(g: Game): string {
 const err = (g: Game, e: string | null | string[]) => { if (e && (!Array.isArray(e) || e.length)) g.note(Array.isArray(e) ? e.join(" ") : e, 2); };
 
 export const sectionActions: Record<string, Action> = {
+  ...researchActions,
+  ...productionActions,
+  cfAdv: (g) => { const on = g.ui.form["cf.adv"] !== "1"; g.ui.form["cf.adv"] = on ? "1" : ""; if (on && !g.ui.form["cf.tpl"]) sectionActions.template(g, "spear", document.body); },
+  cfMen: (g, a) => { g.ui.form["cf.men"] = a === "max" ? String(Math.max(1, Math.floor(g.me.recruits))) : a; },
   openEvent: (g, a) => g.showEvent(Number(a)),
   selSettlement: (g, a) => { const s = g.st.settlements[Number(a)]; g.select([]); g.view.settlement = s.id; g.focus(s.x, s.y, Math.max(g.map.cam.scale, 2.5)); },
   selFormation: (g, a) => { const f = g.st.formations.find((x) => x.id === Number(a)); if (!f) return; g.select([f.id]); if (f.embarked == null) g.focus(f.x, f.y, Math.max(g.map.cam.scale, 4)); },
@@ -564,9 +571,10 @@ export const sectionActions: Record<string, Action> = {
   template: (g, a) => {
     const t = TEMPLATES.find((x) => x.id === a)!;
     const f = g.ui.form;
+    f["cf.tpl"] = a;
     f["cf.weapon"] = t.kit.weapon; f["cf.shield"] = t.kit.shield ? "1" : ""; f["cf.armour"] = t.kit.armour; f["cf.helmet"] = t.kit.helmet ? "1" : "";
     f["cf.mounted"] = t.kit.mounted ? "1" : ""; f["cf.lance"] = t.kit.lance ? "1" : ""; f["cf.guns"] = String(t.guns ?? 0); f["cf.gunType"] = t.gunType ?? "cannon"; f["cf.wagons"] = String(t.wagons ?? 0);
-    f["cf.men"] = t.guns ? String(t.guns * CREW_PER_GUN[t.gunType!]) : t.wagons ? "40" : f["cf.men"] ?? "200";
+    f["cf.men"] = t.guns ? String(t.guns * CREW_PER_GUN[t.gunType!]) : t.wagons ? "40" : Number(f["cf.men"] ?? 0) >= 50 ? f["cf.men"] : "250";
     f["cf.ammo"] = t.kit.weapon === "bow" || t.kit.weapon === "crossbow" || t.kit.weapon === "handgun" || t.gunType === "cannon" ? "2" : "0";
     const n = g.st.formations.filter((x) => x.owner === g.st.player).length + 1;
     f["cf.name"] = `${t.name} ${roman(n)}`;
@@ -577,13 +585,6 @@ export const sectionActions: Record<string, Action> = {
     else { g.note(`${r.name} formed with ${fmt(r.men)} men. It drills in ${g.st.settlements[r.base!]?.name}.`); g.select([r.id]); g.ui.form["cf.name"] = ""; }
   },
   buildShip: (g) => err(g, orderShip(g.st, g.me, (g.ui.form["ship.type"] ?? "cog") as ShipType, Number(g.ui.form["ship.yard"] ?? g.st.structures.find((s) => s.owner === g.st.player && s.type === "shipyard")?.id))),
-  expandWorkshops: (g) => err(g, expandWorkshops(g.me)),
-  addOrder: (g) => { const r = addOrder(g.st, g.me, (g.ui.form["prod.item"] ?? "spear") as ProdItem, Number(g.ui.form["prod.qty"] ?? 100), !!g.ui.form["prod.repeat"]); if (typeof r === "string") err(g, r); },
-  prodUp: (g, a) => moveOrder(g.me, Number(a), -1),
-  prodDown: (g, a) => moveOrder(g.me, Number(a), 1),
-  prodPause: (g, a) => { const o = g.me.production.find((x) => x.id === Number(a)); if (o) o.paused = !o.paused; },
-  prodRepeat: (g, a) => { const o = g.me.production.find((x) => x.id === Number(a)); if (o) o.repeat = !o.repeat; },
-  prodCancel: (g, a) => cancelOrder(g.me, Number(a)),
   focus: (g, v, e) => { const s = g.st.settlements[Number(e.dataset.arg)]; if (s && s.controller === g.st.player) s.focus = v as DevFocus; },
   applyPolicy: (g, a) => {
     const key = a as keyof Policy;
@@ -606,8 +607,6 @@ export const sectionActions: Record<string, Action> = {
     confirmBox("Declare war", `Declare war on ${esc(kname(g, to))}? Their allies will join them, and breaking treaties damages your reputation.`, "Declare war", () => err(g, declareWar(g.st, g.st.player, to)), true);
   },
   build: (g, a) => { g.armed = g.armed?.kind === "build" && g.armed.type === a ? null : { kind: "build", type: a }; g.view.placement = null; if (g.armed && (window.innerWidth < 900)) g.ui.openSection(null); },
-  research: (g, a) => { g.me.research = a; g.me.researchProgress = 0; },
-  resBudget: (g) => { g.me.researchBudget = Number(g.ui.form["res.budget"] ?? g.me.researchBudget); },
   applyManpower: (g) => {
     const keys: (keyof Policy)[] = ["recruitMode", "serviceRate", "minAge", "maxAge", "malePct", "femalePct", "serviceYears"];
     for (const key of keys) {

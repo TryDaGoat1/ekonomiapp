@@ -452,7 +452,7 @@ function melee(ctx: Ctx, a: Formation, d: Formation, splitN: number): void {
   const cav = isCavalry(a.role);
   const mom = chargeMomentum.get(a.id) ?? 0;
   if (cav && mom > 0) {
-    let ch = (1.6 + (a.kit.lance ? 0.9 : 0) + (a.kit.armour === "heavy" ? 0.3 : 0)) * sa.charge * cmdMod(ca, "charge");
+    let ch = (1.6 + (a.kit.lance ? 0.9 : 0) + (a.kit.armour === "heavy" ? 0.3 : 0)) * sa.charge * cmdMod(ca, "charge") * (st.kingdoms[a.owner]?.tech.includes("couched") ? 1.15 : 1);
     const braced = side === "front" && wd.antiCav > 1.2 && d.order.type !== "move" && !d.routing;
     if (braced) ch *= 1 / (wd.antiCav * (d.shape === "spearWall" || d.shape === "square" ? 1.25 : 0.9));
     atk *= ch;
@@ -578,7 +578,7 @@ function shoot(ctx: Ctx, f: Formation): void {
   } else {
     const powder = f.kit.weapon === "handgun" ? weather.powder : 1;
     const shots = f.men * w.rate * dt * powder * weather.ranged;
-    const acc = 0.012 * (f.kit.weapon === "handgun" ? (k.tech.includes("arquebus") ? 0.7 : 0.5) : 1) * (f.kit.weapon === "bow" && k.tech.includes("yew") ? 1.15 : 1);
+    const acc = 0.012 * (f.kit.weapon === "handgun" ? (k.tech.includes("arquebus") ? 0.7 : 0.5) : 1) * (f.kit.weapon === "bow" && k.tech.includes("yew") ? 1.15 : 1) * (f.kit.weapon === "crossbow" && k.tech.includes("windlass") ? 1.2 : 1);
     kills = shots * acc * proficiency(f) * f.quality * rangeF * density * cover * shield * light * w.dmg * (1 - armour * (1 - w.pen));
     ammoUse = shots * w.ammoPerShot;
     shock = w.shock;

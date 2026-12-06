@@ -1,5 +1,6 @@
 // New campaign setup from the historical scenario.
 
+import { START_TECHS } from "../data/tech";
 import { RESOURCES, EQUIPMENT, type EquipId, type ResId } from "../data/goods";
 import { KINGDOMS, type FlagDesign } from "../data/kingdoms";
 import { commanderName } from "../data/names";
@@ -27,6 +28,21 @@ export interface NewGameOptions {
 
 export const CURRENT_VERSION = 1;
 
+/**
+ * What a realm knows in 1450: the basics everyone shares, plus a few historically
+ * fitting head starts (French and Burgundian artillery trains, English longbows,
+ * Hussite wagon forts, Ottoman guns, Swiss pikes, Italian and Hanseatic shipwrights).
+ */
+const HEAD_START: Record<string, string[]> = {
+  england: ["yew", "lances"], france: ["corning", "bombards", "lances"], burgundy: ["corning", "bombards", "plate"],
+  ottoman: ["corning", "bombards"], bohemia: ["wagonFort", "corning", "handgonnes"], swiss: ["pikes", "drill"],
+  venice: ["carrack", "bookkeeping"], genoa: ["carrack", "crossbows"], florence: ["bookkeeping"], milan: ["plate", "crossbows"],
+  castile: ["lances", "crossbows"], aragon: ["crossbows"], portugal: ["carrack"], hansa: ["bookkeeping", "carrack"],
+  austria: ["plate"], hungary: ["lances", "wagonFort"], teutonic: ["crossbows", "lances"], poland: ["lances"],
+  mamluk: ["lances"], horde: ["lances"], crimea: ["lances"], muscovy: ["torsion"],
+};
+export const startTechs = (id: string): string[] => [...START_TECHS, ...(HEAD_START[id] ?? [])];
+
 export function defaultPolicy(): Policy {
   return {
     tax: 12, tariff: 8, wage: 1, recruitMode: "voluntary", serviceRate: 3, minAge: 17, maxAge: 40, malePct: 100, femalePct: 0,
@@ -42,7 +58,7 @@ function newKingdom(id: string, name: string, ruler: string, color: string, flag
     id, name, ruler, color, flag, personality, player: false, alive: true, capital,
     gold: 0, debt: 0, stock: zeroRes(), equip: zeroEq(), manpower: 0, recruits: 0, mustering: [], demob: [],
     policy: defaultPolicy(), pending: [], stability: 65, warExhaustion: 0, production: [], workshops: 4, craftsmen: 0,
-    tech: ["plate", "corning", "handgonnes", "bombards"], research: null, researchProgress: 0, researchBudget: 0,
+    tech: startTechs(id), research: null, researchQueue: [], researchProgress: 0, researchBudget: 300,
     relations: {}, intel: {}, ledgerNow: { income: {}, expense: {} }, ledgerLast: { income: {}, expense: {} },
     flowNow: {}, flowLast: {},
     history: { pop: [], gold: [], mil: [], land: [], happy: [], food: [] }, unpaid: 0, prisoners: {},
@@ -158,12 +174,20 @@ export function createGame(world: World, opt: NewGameOptions): GameState {
     const nCmd = 1 + Math.min(3, Math.floor(mine.length / 3));
     for (let i = 0; i < nCmd; i++) st.commanders.push(newCommander(st, id, rng));
 
-    // starting army: a few formations at the capital, sized by population
+    // starting army, sized by population: the guard stays in the capital, the other companies are
+    // quartered in different towns, frontier strongholds first
     const cap = st.settlements[k.capital];
+    const foreign = st.settlements.filter((s) => s.owner !== id);
+    const frontier = (s: Settlement) => Math.min(1e9, ...foreign.map((o) => Math.hypot(o.x - s.x, o.y - s.y)));
+    const posts = mine.filter((s) => s.id !== cap.id)
+      .map((s) => ({ s, d: frontier(s) - (s.kind === "castle" ? 40 : s.kind === "city" ? 20 : 0) }))
+      .sort((a, b) => a.d - b.d).map((x) => x.s);
+    let post = 0;
     const scale = Math.max(0.25, Math.min(3.5, adults / 900000));
     const add = (name: string, men: number, kit: Partial<import("../data/units").Kit>, training: number) => {
       const f = makeFormation(st, id, name, Math.round(men * scale / 50) * 50 || 50, { weapon: "none", shield: false, armour: "none", helmet: false, mounted: false, lance: false, ...kit }, 0, null, 0);
-      f.training = training; f.exp = 10; f.morale = 70; f.base = cap.id; f.x = cap.x + rng.range(-1.5, 1.5); f.y = cap.y + rng.range(-1.5, 1.5);
+      const at = name === "Household Guard" || !posts.length ? cap : posts[post++ % posts.length];
+      f.training = training; f.exp = 10; f.morale = 70; f.base = at.id; f.x = at.x + rng.range(-1.5, 1.5); f.y = at.y + rng.range(-1.5, 1.5);
       f.ammo = f.ammoMax; f.supply = 30;
     };
     add("Household Guard", 400, { weapon: "sword", shield: true, armour: "heavy", helmet: true }, 70);

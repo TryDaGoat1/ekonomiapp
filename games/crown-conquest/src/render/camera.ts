@@ -7,7 +7,7 @@ export class Camera {
   w = 800; // viewport in CSS px
   h = 600;
   minScale = 0.12;
-  maxScale = 3000;
+  maxScale = 8000;
   worldW = 3700;
   worldH = 3300;
 
@@ -40,11 +40,13 @@ export class Camera {
     this.clamp();
   }
 
+  /** Keeps the view inside the map: the map always fills the screen and its edge is never passed. */
   clamp(): void {
-    this.minScale = Math.max(0.08, Math.min(this.w / this.worldW, this.h / this.worldH) * 0.9);
-    if (this.scale < this.minScale) this.scale = this.minScale;
-    this.x = Math.max(0, Math.min(this.worldW, this.x));
-    this.y = Math.max(0, Math.min(this.worldH, this.y));
+    this.minScale = Math.max(this.w / this.worldW, this.h / this.worldH);
+    this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale));
+    const hw = this.w / 2 / this.scale, hh = this.h / 2 / this.scale;
+    this.x = Math.max(hw, Math.min(this.worldW - hw, this.x));
+    this.y = Math.max(hh, Math.min(this.worldH - hh, this.y));
   }
 
   // smooth fly-to

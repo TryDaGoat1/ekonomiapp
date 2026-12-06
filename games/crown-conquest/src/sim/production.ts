@@ -1,5 +1,6 @@
 // Workshop production queues: consume gold, resources and labour over time.
 
+import { itemUnlocked, unlockTech } from "../data/tech";
 import { PROD_NAME, RECIPES, RES_INFO, equipValue, type EquipId, type ProdItem, type ResId } from "../data/goods";
 import { fmt } from "../core/format";
 import { addLedger } from "./military";
@@ -16,7 +17,7 @@ export function labourPerDay(k: Kingdom): number {
 
 export function missingFor(k: Kingdom, item: ProdItem): string {
   const r = RECIPES[item];
-  if (r.tech && !k.tech.includes(r.tech)) return `Requires research: ${r.tech}`;
+  if (!itemUnlocked(k.tech, item)) return `Requires research: ${unlockTech(item)?.name ?? "?"}`;
   const miss: string[] = [];
   if (k.gold < r.gold) miss.push(`${fmt(r.gold - k.gold, 1)} gold`);
   for (const [res, n] of Object.entries(r.res)) {
@@ -27,8 +28,7 @@ export function missingFor(k: Kingdom, item: ProdItem): string {
 }
 
 export function addOrder(st: GameState, k: Kingdom, item: ProdItem, qty: number, repeat = false): ProdOrder | string {
-  const r = RECIPES[item];
-  if (r.tech && !k.tech.includes(r.tech)) return `${PROD_NAME(item)} require the research "${r.tech}".`;
+  if (!itemUnlocked(k.tech, item)) return `${PROD_NAME(item)} require the research "${unlockTech(item)?.name ?? "?"}".`;
   if (qty <= 0) return "Quantity must be at least 1.";
   const o: ProdOrder = { id: st.nextId++, item, qty: Math.floor(qty), done: 0, progress: 0, paid: false, paused: false, repeat, workers: 0, waiting: "" };
   k.production.push(o);
@@ -131,7 +131,7 @@ export const workshopCost = (k: Kingdom) => ({ gold: 300 + k.workshops * 40, woo
 // ---------- market ----------
 export type Good = ResId | EquipId;
 export const basePrice = (g: Good): number => (g in RES_INFO ? RES_INFO[g as ResId].price : equipValue(g as EquipId));
-export const priceOf = (st: GameState, g: Good): number => basePrice(g) * (st.market[g] ?? 1);
+export const priceOf = (st: GameState, g: Good, k?: Kingdom): number => basePrice(g) * (st.market[g] ?? 1) * (g === "horses" && k?.tech.includes("studs") ? 0.75 : 1);
 export const isRes = (g: Good): g is ResId => g in RES_INFO;
 
 export function sellGoods(st: GameState, k: Kingdom, g: Good, n: number): string | null {
@@ -151,7 +151,7 @@ export function sellGoods(st: GameState, k: Kingdom, g: Good, n: number): string
 export function buyGoods(st: GameState, k: Kingdom, g: Good, n: number): string | null {
   n = Math.floor(n);
   if (n <= 0) return "Choose an amount.";
-  const gold = priceOf(st, g) * 1.15 * n;
+  const gold = priceOf(st, g, k) * 1.15 * n;
   if (k.gold < gold) return `Not enough gold: need ${fmt(gold)}.`;
   k.gold -= gold;
   addLedger(k, "expense", "Imports", gold);

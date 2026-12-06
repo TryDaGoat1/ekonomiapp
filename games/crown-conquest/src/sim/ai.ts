@@ -67,8 +67,8 @@ function economy(st: GameState, k: Kingdom, rng: Rng): void {
   if (!k.research) {
     const opts = TECHS.filter((t) => !k.tech.includes(t.id) && t.req.every((r) => k.tech.includes(r)));
     if (opts.length) {
-      const pref = k.personality === "mercantile" ? ["Administration", "Agriculture", "Industry"] : k.personality === "aggressive" || k.personality === "expansionist" ? ["Military", "Logistics", "Industry"] : ["Construction", "Agriculture", "Military"];
-      opts.sort((a, b) => (pref.includes(b.cat) ? 1 : 0) - (pref.includes(a.cat) ? 1 : 0) || a.cost - b.cost);
+      const pref: string[] = k.personality === "mercantile" ? ["state", "economy", "naval"] : k.personality === "aggressive" || k.personality === "expansionist" ? ["infantry", "gunpowder", "cavalry", "logistics"] : ["siege", "economy", "ranged", "infantry"];
+      opts.sort((a, b) => (pref.includes(b.branch) ? 1 : 0) - (pref.includes(a.branch) ? 1 : 0) || a.cost - b.cost);
       k.research = opts[0].id;
     }
   }

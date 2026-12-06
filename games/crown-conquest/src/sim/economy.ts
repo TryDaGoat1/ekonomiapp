@@ -255,7 +255,7 @@ export function dailyEconomy(st: GameState, world: World, k: Kingdom): void {
 
   // research
   if (k.research) {
-    const pts = (craftsTotal / 60000 + 0.6 + k.researchBudget / 30 / 2) * (k.tech.includes("printing") ? 1.2 : 1);
+    const pts = researchPerDay(k, craftsTotal);
     k.researchProgress += pts;
   }
   k.craftsmen = craftsTotal;
@@ -340,11 +340,27 @@ export function monthlyEconomy(st: GameState, world: World, k: Kingdom): void {
 import { TECH_BY_ID } from "../data/tech";
 export const techCost = (id: string): number => TECH_BY_ID[id]?.cost ?? 1e9;
 
+/** Research points per day: scholars in the workshops, plus what the crown pays for. */
+export const researchPerDay = (k: Kingdom, crafts = k.craftsmen): number =>
+  (2 + crafts / 20000 + k.researchBudget / 30) * (k.tech.includes("printing") ? 1.2 : 1);
+
+/** Starts the next queued subject whose prerequisites are known. */
+export function nextResearch(k: Kingdom): void {
+  if (k.research) return;
+  // drop what is already known, then start the first subject whose prerequisites are met;
+  // the rest keep their place in the queue
+  const q = (k.researchQueue ?? []).filter((id) => TECH_BY_ID[id] && !k.tech.includes(id));
+  const i = q.findIndex((id) => TECH_BY_ID[id].req.every((r) => k.tech.includes(r)));
+  if (i >= 0) { k.research = q[i]; k.researchProgress = 0; q.splice(i, 1); }
+  k.researchQueue = q;
+}
+
 function completeResearch(st: GameState, k: Kingdom): void {
   const t = TECH_BY_ID[k.research!];
   k.tech.push(t.id);
   k.research = null;
   k.researchProgress = 0;
+  nextResearch(k);
   if (k.player) {
     st.notes.push({ id: st.nextId++, t: st.minute, pri: 2, cat: "economy", text: `Research complete: ${t.name}. ${t.desc}`, read: false });
     st.chronicle.push({ t: st.minute, text: `Scholars of ${k.name} perfected ${t.name}.`, kingdom: k.id });

@@ -6,6 +6,7 @@ import { fmt, pct } from "../core/format";
 import { ROLE_INFO, SHAPES, WEAPONS, isCavalry, isRanged, type Shape } from "../data/units";
 import type { Game } from "../game/game";
 import { simpleOrder } from "../game/orders";
+import { emblem } from "../render/emblems";
 import { flagSvg } from "../render/flags";
 import { icon } from "../render/icons";
 import { moraleCap } from "../sim/battle";
@@ -50,12 +51,25 @@ export function renderContext(g: Game): string {
 
 const head = (title: string, sub: string, lead = "") => `<header>${lead}<div class="t"><h2>${title}</h2><div class="sub">${sub}</div></div><button class="btn icon small mobile-only" data-act="ctxMini" aria-label="Collapse">${icon("down", 14)}</button><button class="btn icon small" data-act="deselect" aria-label="Close">${icon("close", 14)}</button></header>`;
 
+const ORDER_GROUPS: { name: string; ids: string[]; extra?: boolean }[] = [
+  { name: "Move", ids: ["move", "patrol", "garrison"] },
+  { name: "Fight", ids: ["attack", "charge", "siege"] },
+  { name: "Stance", ids: ["defend", "hold", "fortify", "retreat", "regroup"] },
+  { name: "More", ids: ["pursue", "follow", "guard", "face"], extra: true },
+];
+
 function orderBar(g: Game, own: boolean): string {
   if (!own) return "";
   const armed = g.armed?.kind === "order" ? g.armed.type : g.armed?.kind === "patrol" ? "patrol" : null;
-  return `<div class="orders">${ORDERS.map((o) => `<button class="btn ${armed === o.id ? "armed" : ""}" data-act="order" data-arg="${o.id}" data-tip="${esc(o.tip)}${o.key ? ` (${o.key})` : ""}">${icon(o.icon, 16)}${o.name}</button>`).join("")}</div>
-  ${armed ? `<div class="note warn">${armed === "patrol" ? `Click waypoints on the map (${g.armed?.kind === "patrol" ? g.armed.pts.length : 0} set), then press Patrol again.` : "Choose a target on the map. Escape cancels."}</div>` : ""}`;
+  const more = g.ui.form["ctx.more"] === "1" || ORDER_GROUPS[3].ids.includes(armed ?? "");
+  const btn = (id: string) => { const o = ORDERS.find((x) => x.id === id)!; return `<button class="btn ${armed === o.id ? "armed" : ""}" data-act="order" data-arg="${o.id}" data-tip="${esc(o.tip)}${o.key ? ` (${o.key})` : ""}">${icon(o.icon, 17)}<span>${o.name}</span></button>`; };
+  return `<div class="ogroups">${ORDER_GROUPS.filter((gr) => !gr.extra || more).map((gr) => `<div class="og"><span class="ogl">${gr.name}</span><div class="orders">${gr.ids.map(btn).join("")}</div></div>`).join("")}
+    <button class="btn small ghost" data-act="ctxMore">${icon(more ? "up" : "down", 13)} ${more ? "Fewer orders" : "More orders"}</button></div>
+  ${armed ? `<div class="armed-msg">${icon("target", 14)} ${armed === "patrol" ? `Tap waypoints on the map (${g.armed?.kind === "patrol" ? g.armed.pts.length : 0} set), then press Patrol again.` : "Now tap the target on the map. Escape cancels."}</div>` : ""}`;
 }
+
+/** Labelled bar with a value, 0..max. */
+const meter = (label: string, v: number, max: number, text: string, cls = "") => `<div class="meter ${cls}"><span class="ml">${label}</span><span class="mb"><i style="width:${Math.max(0, Math.min(100, (v / Math.max(1e-9, max)) * 100)).toFixed(0)}%"></i></span><span class="mv">${text}</span></div>`;
 
 function formationCtx(g: Game, f: Formation): string {
   const st = g.st;
@@ -76,29 +90,34 @@ function formationCtx(g: Game, f: Formation): string {
   const kit = [f.kit.weapon !== "none" ? f.kit.weapon : "", f.kit.shield ? "shield" : "", f.kit.armour !== "none" ? `${f.kit.armour} armour` : "", f.kit.helmet ? "helmet" : "", f.kit.mounted ? "horse" : "", f.kit.lance ? "lance" : "", f.guns ? `${f.guns} ${f.gunType}${f.guns > 1 ? "s" : ""}` : "", f.wagons ? `${f.wagons} wagons` : ""].filter(Boolean).join(", ");
   const status = f.routing ? `<span class="bad">Routing</span>` : f.embarked != null ? "Embarked" : f.base != null ? `${f.drilling ? "Drilling" : "Quartered"} in ${esc(st.settlements[f.base]?.name ?? "")}` : `${f.order.type[0].toUpperCase()}${f.order.type.slice(1)}${f.path ? " (on the march)" : ""}`;
   const free = st.commanders.filter((c) => c.owner === st.player && c.status === "active" && (c.formation == null || c.formation === f.id));
-  return head(`${icon(ROLE_INFO[f.role].icon, 16)} ${esc(f.name)}`, `${ROLE_INFO[f.role].name} · ${status}`) + `<div class="body">
+  return head(esc(f.name), `${ROLE_INFO[f.role].name} · ${status}`, emblem(f.role, 36)) + `<div class="body">
     ${orderBar(g, true)}
     <div class="row"><label class="grow">Formation <select data-change="shape">${(Object.keys(SHAPES) as Shape[]).map((s) => `<option value="${s}" ${f.shape === s ? "selected" : ""}>${SHAPES[s].name}</option>`).join("")}</select></label>
     ${isRanged(f.role) ? `<label>Fire <select data-change="fire"><option value="atWill" ${f.fire === "atWill" ? "selected" : ""}>At will</option><option value="hold" ${f.fire === "hold" ? "selected" : ""}>Hold fire</option></select></label>` : ""}</div>
     <div class="note">${esc(SHAPES[f.shape].desc)}</div>
-    <div class="kv" style="margin-top:6px">
-      <span>Men</span><span>${fmt(f.men)}${f.startMen > f.men ? ` <span class="note">of ${fmt(f.startMen)}</span>` : ""}</span>
-      <span>Training / cap</span><span>${Math.round(f.training)} / ${trainingCap(st, k, f)}</span>
+    <div class="meters">
+      ${meter("Men", f.men, Math.max(f.men, f.startMen), fmt(f.men))}
+      ${meter("Morale", f.morale, 100, `${Math.round(f.morale)}`, f.morale < 30 ? "bad" : "good")}
+      ${meter("Training", f.training, 100, `${Math.round(f.training)}`, "tr")}
+      ${meter("Fatigue", f.fatigue, 100, `${Math.round(f.fatigue)}`, f.fatigue > 60 ? "bad" : "warn")}
+      ${meter("Supplies", f.supply, supplyCapacity(f, k), `${f.supply.toFixed(1)} d`, f.supply < 3 ? "bad" : "")}
+      ${f.ammoMax ? meter("Ammo", f.ammo, f.ammoMax, fmt(f.ammo), f.ammo < f.ammoMax * 0.2 ? "bad" : "") : ""}
+    </div>
+    <div class="note ${sup.inSupply ? "" : "bad"}">${icon("supply", 13)} ${esc(sup.why)} · ${Math.round(speedKmh(f, false, k) * 24)} km/day · ${terrain}, ${weather.toLowerCase()}</div>
+    <button class="btn small ghost" data-act="ctxDet">${icon(g.ui.form["ctx.det"] === "1" ? "up" : "down", 13)} ${g.ui.form["ctx.det"] === "1" ? "Hide details" : "All details"}</button>
+    ${g.ui.form["ctx.det"] === "1" ? `<div class="kv" style="margin-top:6px">
+      <span>Training cap</span><span>${trainingCap(st, k, f)}</span>
+      <span>Morale cap</span><span>${Math.round(moraleCap(f))}</span>
       <span>Experience</span><span>${Math.round(f.exp)}</span>
-      <span>Morale</span><span class="${f.morale < 30 ? "bad" : ""}">${Math.round(f.morale)} / ${Math.round(moraleCap(f))}</span>
-      <span>Fatigue</span><span class="${f.fatigue > 60 ? "bad" : ""}">${Math.round(f.fatigue)}</span>
-      <span>Supplies carried</span><span class="${f.supply < 3 ? "bad" : ""}">${f.supply.toFixed(1)} / ${Math.round(supplyCapacity(f, k))} days</span>
-      <span>Supply</span><span class="${sup.inSupply ? "good" : "bad"}">${esc(sup.why)}</span>
-      ${f.ammoMax ? `<span>Ammunition</span><span class="${f.ammo < f.ammoMax * 0.2 ? "bad" : ""}">${fmt(f.ammo)} / ${fmt(f.ammoMax)}</span>` : ""}
+      <span>Supplies carried</span><span>${f.supply.toFixed(1)} / ${Math.round(supplyCapacity(f, k))} days</span>
       <span>Equipment</span><span>${esc(kit) || "none"}</span>
       <span>Quality</span><span>${pct(f.quality)}</span>
-      <span>Speed</span><span>${Math.round(speedKmh(f, false, k) * 24)} km/day march · ${speedKmh(f, true, k).toFixed(1)} km/h in battle</span>
+      <span>Battle speed</span><span>${speedKmh(f, true, k).toFixed(1)} km/h</span>
       ${w.range ? `<span>Range</span><span>${Math.round(w.range * 1000)} m</span>` : ""}
-      <span>Ground / weather</span><span>${terrain} / ${weather}</span>
       <span>Dug in</span><span>${pct(f.dugIn)}</span>
       <span>Kills / battles</span><span>${fmt(f.kills)} / ${f.battles}</span>
       <span>Upkeep</span><span>${fmt(monthlyUpkeep(f, k))} gold/month</span>
-    </div>
+    </div>` : ""}
     <h3>Command</h3>
     <div class="row"><select data-change="commander" aria-label="Commander"><option value="">No commander</option>${free.map((c) => `<option value="${c.id}" ${c.id === f.commander ? "selected" : ""}>${esc(c.name)} (skill ${c.skill}${c.traits.length ? ", " + c.traits.join(", ") : ""})</option>`).join("")}</select></div>
     ${cmd ? `<div class="note">${esc(cmd.name)}, age ${cmd.age}, skill ${cmd.skill}.</div>` : ""}
@@ -177,6 +196,8 @@ function ghostCtx(g: Game, id: number): string {
 // ------------------------------------------------------------------ actions
 const sel = (g: Game) => g.selectedFormations();
 export const contextActions: Record<string, Action> = {
+  ctxMore: (g) => { g.ui.form["ctx.more"] = g.ui.form["ctx.more"] === "1" ? "" : "1"; },
+  ctxDet: (g) => { g.ui.form["ctx.det"] = g.ui.form["ctx.det"] === "1" ? "" : "1"; },
   deselect: (g) => { g.select([]); g.view.settlement = null; g.view.fleet = null; g.ui.input.ghost = null; g.armed = null; },
   ctxMini: (g) => { g.ui.contextMini = !g.ui.contextMini; },
   selOne: (g, a) => { g.select([Number(a)]); const f = g.st.formations.find((x) => x.id === Number(a)); if (f) g.focus(f.x, f.y); },

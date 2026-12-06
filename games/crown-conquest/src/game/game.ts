@@ -27,6 +27,7 @@ export class Game {
   readonly ui: UI;
   readonly view: ViewState = { selected: new Set(), settlement: null, fleet: null, hover: null, box: null, line: null, placement: null, revealAll: false };
   speed: Speed = 0;
+  private lastSaveErr: string | null = null;
   lastSpeed: Speed = 1;
   armed: Armed = null;
   private acc = 0;
@@ -114,7 +115,8 @@ export class Game {
     if (d - this.lastAutosave >= this.st.settings.autosaveDays) {
       this.lastAutosave = d;
       const err = saveGame(this.st, AUTOSAVE);
-      if (err) this.ui.toast({ id: -1, t: this.st.minute, pri: 2, cat: "event", text: err, read: false });
+      if (err && err !== this.lastSaveErr) this.ui.toast({ id: -1, t: this.st.minute, pri: 2, cat: "event", text: err, read: false });
+      this.lastSaveErr = err;
     }
     updateStats((s) => { s.daysPlayed++; });
     if (newMonth) this.ui.dirtyPanel = true;

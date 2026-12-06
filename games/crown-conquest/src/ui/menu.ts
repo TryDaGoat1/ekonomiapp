@@ -159,7 +159,7 @@ export class Menu {
     const save = () => { p.revealMap = ($("#pReveal", this.root) as HTMLInputElement).checked; p.showTutorialHints = ($("#pTut", this.root) as HTMLInputElement).checked; setPrefs(p); };
     this.bind({
       back: () => { save(); this.main(); },
-      wipe: () => confirmBox("Delete everything", "All saves and statistics will be removed. This cannot be undone.", "Delete all", () => { for (const s of listSaves()) deleteSave(s.id); localStorage.removeItem("cc.stats"); this.settings(); }, true),
+      wipe: () => confirmBox("Delete everything", "All saves and statistics will be removed. This cannot be undone.", "Delete all", () => { for (const s of listSaves()) deleteSave(s.id); try { localStorage.removeItem("cc.stats"); } catch { /* storage unavailable */ } this.settings(); }, true),
     });
   }
 

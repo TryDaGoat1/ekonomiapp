@@ -13,7 +13,12 @@ export interface SlotInfo { id: string; name: string; kingdom: string; date: str
 function readIndex(): SlotInfo[] {
   try { return JSON.parse(localStorage.getItem(INDEX) ?? "[]") as SlotInfo[]; } catch { return []; }
 }
-function writeIndex(ix: SlotInfo[]): void { localStorage.setItem(INDEX, JSON.stringify(ix)); }
+function writeIndex(ix: SlotInfo[]): void { try { localStorage.setItem(INDEX, JSON.stringify(ix)); } catch { /* storage unavailable */ } }
+
+/** False where the browser blocks storage (private mode, sandboxed frames). The game still runs, without saves. */
+export function storageAvailable(): boolean {
+  try { localStorage.setItem("cc.probe", "1"); localStorage.removeItem("cc.probe"); return true; } catch { return false; }
+}
 
 export function listSaves(): SlotInfo[] {
   return readIndex().sort((a, b) => b.saved - a.saved);
@@ -27,7 +32,7 @@ export function saveGame(st: GameState, slot: string, name?: string): string | n
   try {
     localStorage.setItem(PREFIX + slot, data);
   } catch {
-    return "The browser's storage is full. Delete an old save and try again.";
+    return storageAvailable() ? "The browser's storage is full. Delete an old save and try again." : "This browser does not allow saving here. The game continues without saves.";
   }
   const ix = readIndex().filter((s) => s.id !== slot);
   const k = st.kingdoms[st.player];
@@ -37,7 +42,8 @@ export function saveGame(st: GameState, slot: string, name?: string): string | n
 }
 
 export function loadGame(slot: string): GameState | string {
-  const raw = localStorage.getItem(PREFIX + slot);
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(PREFIX + slot); } catch { /* storage unavailable */ }
   if (!raw) return "This save no longer exists.";
   try {
     const st = JSON.parse(raw) as GameState;
@@ -49,7 +55,7 @@ export function loadGame(slot: string): GameState | string {
 }
 
 export function deleteSave(slot: string): void {
-  localStorage.removeItem(PREFIX + slot);
+  try { localStorage.removeItem(PREFIX + slot); } catch { /* storage unavailable */ }
   writeIndex(readIndex().filter((s) => s.id !== slot));
 }
 
@@ -70,7 +76,7 @@ export function getPrefs(): Prefs {
   const d: Prefs = { uiScale: 1, edgePan: false, revealMap: false, reduceMotion: false, showTutorialHints: true };
   try { return { ...d, ...(JSON.parse(localStorage.getItem(PREFS) ?? "{}") as Partial<Prefs>) }; } catch { return d; }
 }
-export function setPrefs(p: Prefs): void { localStorage.setItem(PREFS, JSON.stringify(p)); }
+export function setPrefs(p: Prefs): void { try { localStorage.setItem(PREFS, JSON.stringify(p)); } catch { /* storage unavailable */ } }
 
 export interface CampaignStats { started: number; won: number; lost: number; battlesWon: number; battlesLost: number; daysPlayed: number; best: { kingdom: string; land: number }[] }
 const STATS = "cc.stats";
@@ -81,5 +87,5 @@ export function getStats(): CampaignStats {
 export function updateStats(f: (s: CampaignStats) => void): void {
   const s = getStats();
   f(s);
-  localStorage.setItem(STATS, JSON.stringify(s));
+  try { localStorage.setItem(STATS, JSON.stringify(s)); } catch { /* storage unavailable */ }
 }

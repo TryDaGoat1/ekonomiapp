@@ -3,7 +3,7 @@
 import { CELL_KM, Heap, N8, T, type World } from "./world";
 
 export const pathStats = { calls: 0, fails: 0, expanded: 0 };
-export type PathMode = "foot" | "cavalry" | "road" | "naval";
+export type PathMode = "foot" | "cavalry" | "road" | "naval" | "wild";
 
 let cap = 0;
 let g: Float32Array, came: Int32Array, stamp: Uint32Array, closed: Uint32Array;
@@ -30,6 +30,12 @@ function cellCost(w: World, i: number, mode: PathMode): number {
     if (w.road[i]) c *= 0.35;
     return 1 / c;
   }
+  if (mode === "wild") {
+    // raiders avoiding the roads: forest cover is welcome, roads and open farmland are shunned
+    const sp = w.speedFactor(i, false);
+    if (sp <= 0) return 0;
+    return sp * (w.road[i] ? 0.45 : t === T.LightForest || t === T.DenseForest ? 1.35 : t === T.Farmland ? 0.8 : 1);
+  }
   return w.speedFactor(i, mode === "cavalry");
 }
 
@@ -54,7 +60,7 @@ export function findPath(w: World, ax: number, ay: number, bx: number, by: numbe
   const pad = Math.ceil(maxKm / CELL_KM / 3);
   const minX = Math.max(0, Math.min(sx, tx) - pad), maxX = Math.min(W - 1, Math.max(sx, tx) + pad);
   const minY = Math.max(0, Math.min(sy, ty) - pad), maxY = Math.min(H - 1, Math.max(sy, ty) + pad);
-  const maxSpeed = mode === "road" ? 1 / 0.35 : mode === "naval" ? 1 : 1.15; // inflated heuristic: faster, near-optimal
+  const maxSpeed = mode === "road" ? 1 / 0.35 : mode === "naval" ? 1 : mode === "wild" ? 1.6 : 1.15; // inflated heuristic: faster, near-optimal
   const hw = mode === "road" ? 1.0 : 1.05;
   const h = (i: number) => {
     const x = i % W, y = (i / W) | 0;

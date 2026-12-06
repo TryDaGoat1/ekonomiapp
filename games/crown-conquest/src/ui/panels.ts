@@ -14,7 +14,8 @@ import { icon } from "../render/icons";
 import { AUTOSAVE, deleteSave, listSaves, saveGame, newSlotId, getPrefs, setPrefs } from "../save/save";
 import { STRUCTS, structureCost } from "../sim/construction";
 import { allied } from "../sim/control";
-import { PROPOSAL_NAME, canDeclareWar, declareWar, evaluate, kingdomSummary, propose, relationLabel, warBetween, warScore, type Proposal } from "../sim/diplomacy";
+import { PROPOSAL_NAME, canDeclareWar, declareWar, evaluate, kingdomSummary, propose, relationLabel, strength, warBetween, warScore, type Proposal } from "../sim/diplomacy";
+import { capitalHeld, peaceCost, peaceLeverage, type PeaceTerms } from "../sim/war";
 import { atWar, avgHappiness, debtLimit, eligibleAdults, foodNeedPerDay, happinessTarget, kingdomPop, manpowerCap, ownedSettlements, policyDelay, popOf, previewPolicy, serving, setPolicy, soldiersOf } from "../sim/economy";
 import { checkFormation, createFormation, equipmentNeeds, monthlyUpkeep, recruit, trainingCap, type FormationRequest } from "../sim/military";
 import { SHIPS, orderShip } from "../sim/naval";
@@ -412,7 +413,6 @@ function diplomacyPanel(g: Game, k: Kingdom): string {
   const kind = F(g, "dip.kind", war ? "peace" : "nonAggression") as Proposal["kind"];
   const p = buildProposal(g, kind, sel);
   const v = evaluate(st, k.id, sel, p);
-  const theirs = st.settlements.filter((s) => s.owner === sel);
   return `
   <button class="btn small" data-act="dipSel" data-arg="">${icon("retreat", 14)} All realms</button>
   <div class="row" style="margin-top:8px">${flagSvg(o.flag, 54, 51, "shield")}<div class="grow"><h2>${esc(o.name)}</h2><div class="note">${esc(o.ruler)} · ${PERSONALITY_LABEL[o.personality]}</div></div></div>
@@ -423,11 +423,42 @@ function diplomacyPanel(g: Game, k: Kingdom): string {
   <select data-k="dip.kind">${(war ? ["peace", "ceasefire", "prisoners"] : ["nonAggression", "access", "defensive", "alliance", "trade", "buy", "sell", "tribute", "vassal"]).map((x) => opt(x, PROPOSAL_NAME[x as Proposal["kind"]], kind)).join("")}</select>
   ${kind === "trade" || kind === "buy" || kind === "sell" ? `<div class="row" style="margin-top:6px"><select data-k="dip.res">${RESOURCES.map((r) => opt(r, RES_INFO[r].name, F(g, "dip.res", "food"))).join("")}</select><input type="number" min="1" data-k="dip.amount" value="${F(g, "dip.amount", "200")}" style="width:80px" aria-label="Amount"><input type="number" min="0" data-k="dip.gold" value="${F(g, "dip.gold", "500")}" style="width:80px" aria-label="Gold"> gold</div>` : ""}
   ${kind === "tribute" ? `<div class="row" style="margin-top:6px"><input type="number" min="1" data-k="dip.gold" value="${F(g, "dip.gold", "200")}" style="width:90px" aria-label="Gold per month"> gold per month</div>` : ""}
-  ${kind === "peace" ? `<div class="note" style="margin-top:6px">Demand settlements:</div><div class="row">${theirs.map((s) => `<label class="chip"><input type="checkbox" data-k="dip.cede.${s.id}" ${F(g, `dip.cede.${s.id}`, "") ? "checked" : ""}> ${esc(s.name)}</label>`).join("")}</div>
-    <div class="row" style="margin-top:6px">Gold (negative = you pay) <input type="number" data-k="dip.gold" value="${F(g, "dip.gold", "0")}" style="width:90px"></div>` : ""}
+  ${kind === "peace" ? peaceTable(g, sel, p as PeaceTerms, strength(st, k.id) / Math.max(1, strength(st, sel))) : ""}
   <div class="card"><b class="${v.accept ? "good" : "bad"}">${v.accept ? "They are likely to accept." : "They will refuse."}</b>${v.reasons.map((r) => `<div class="note">${esc(r)}</div>`).join("")}</div>
   <button class="btn primary" data-act="propose">Send envoy</button>
   ${!war ? `<hr><button class="btn danger" data-act="declareWar" ${canDeclareWar(st, k.id, sel) ? "disabled" : ""}>${icon("swords", 15)} Declare war</button><div class="note">${esc(canDeclareWar(st, k.id, sel) ?? "Their allies will join them.")}</div>` : ""}`;
+}
+
+/** The peace table: what to demand, what it costs in treaty points and how much leverage you have. */
+function peaceTable(g: Game, target: string, p: PeaceTerms, ratio: number): string {
+  const st = g.st, me = st.player;
+  const theirs = st.settlements.filter((s) => s.owner === target).sort((a, b) => (a.controller === me ? 0 : 1) - (b.controller === me ? 0 : 1) || popOf(b) - popOf(a));
+  const held = capitalHeld(st, me, target);
+  const cost = peaceCost(st, me, target, p), lev = peaceLeverage(st, me, target, ratio);
+  const pctW = (v: number) => Math.max(0, Math.min(100, (v / Math.max(1, cost.total, lev.total)) * 100));
+  const chip = (s: (typeof theirs)[number]) => {
+    const c = peaceCost(st, me, target, { kind: "peace", cede: [s.id], gold: 0, vassal: false }).total;
+    const on = !!F(g, `dip.cede.${s.id}`, "");
+    return `<label class="chip ${on ? "on" : ""}"><input type="checkbox" data-k="dip.cede.${s.id}" ${on ? "checked" : ""} ${p.annex ? "disabled" : ""}> ${esc(s.name)}${s.id === st.kingdoms[target].capital ? " ★" : ""} <small>${Math.round(c)}</small></label>`;
+  };
+  const mine = theirs.filter((s) => s.controller === me), rest = theirs.filter((s) => s.controller !== me);
+  return `<div class="treaty">
+    ${held ? `<div class="card good-card">${icon("crown", 15)} <b>You hold their capital.</b> They cannot refuse annexation: the whole realm, its towns, castles and treasury can become yours.</div>` : `<p class="note">Take their capital and they must accept almost any terms, including annexation. Until then, demands are paid for with war score.</p>`}
+    <label class="ck"><input type="checkbox" data-k="dip.annex" value="1" ${p.annex ? "checked" : ""}> <b>Annex the whole realm</b> <small>${theirs.length} settlements</small></label>
+    ${!p.annex ? `
+    <div class="lbl" style="margin-top:8px">Towns and castles you occupy <small>(cheap to demand)</small></div>
+    <div class="row">${mine.length ? mine.map(chip).join("") : `<span class="note">None yet.</span>`}${mine.length ? `<button class="btn small ghost" data-act="dipCedeOcc">All occupied</button>` : ""}</div>
+    <div class="lbl" style="margin-top:6px">Still theirs <small>(costly)</small></div>
+    <div class="row">${rest.map(chip).join("")}</div>
+    <label class="ck" style="margin-top:6px"><input type="checkbox" data-k="dip.vassal" value="1" ${p.vassal ? "checked" : ""}> Make them a vassal (10% of their income each month)</label>` : ""}
+    <div class="row" style="margin-top:6px"><label class="grow">Reparations now <input type="number" data-k="dip.gold" value="${F(g, "dip.gold", "0")}" style="width:90px"> gold</label>
+    ${!p.annex ? `<label class="grow">Tribute <input type="number" min="0" data-k="dip.rep" value="${F(g, "dip.rep", "0")}" style="width:80px"> /month, 5 years</label>` : ""}</div>
+    <div class="balance">
+      <div class="bl"><span>Your demands</span><b>${Math.round(cost.total)}</b></div><div class="bar bad"><i style="width:${pctW(cost.total)}%"></i></div>
+      <div class="bl"><span>Your leverage</span><b>${Math.round(lev.total)}</b></div><div class="bar"><i style="width:${pctW(lev.total)}%"></i></div>
+      <div class="note">${cost.parts.map(([n, v]) => `${esc(n)} ${Math.round(v)}`).join(" · ") || "No demands: a white peace."}</div>
+    </div>
+  </div>`;
 }
 
 function buildProposal(g: Game, kind: Proposal["kind"], target: string): Proposal {
@@ -436,7 +467,10 @@ function buildProposal(g: Game, kind: Proposal["kind"], target: string): Proposa
   const gold = Number(F(g, "dip.gold", kind === "peace" ? "0" : "500")) || 0;
   switch (kind) {
     case "trade": case "buy": case "sell": return { kind, res, amount, gold };
-    case "peace": return { kind, cede: g.st.settlements.filter((s) => s.owner === target && F(g, `dip.cede.${s.id}`, "")).map((s) => s.id), gold, vassal: false };
+    case "peace": return {
+      kind, cede: g.st.settlements.filter((s) => s.owner === target && F(g, `dip.cede.${s.id}`, "")).map((s) => s.id), gold,
+      vassal: F(g, "dip.vassal", "") === "1", annex: F(g, "dip.annex", "") === "1", reparations: Math.max(0, Number(F(g, "dip.rep", "0")) || 0),
+    };
     case "tribute": return { kind, gold };
     default: return { kind } as Proposal;
   }
@@ -595,7 +629,8 @@ export const sectionActions: Record<string, Action> = {
   rations: (g, v) => { const d = setPolicy(g.st, g.me, "rations", v as Policy["rations"]); g.note(d ? `Rations change in ${d} days.` : "Rations changed."); },
   buy: (g) => err(g, buyGoods(g.st, g.me, (g.ui.form["trade.good"] ?? "food") as Good, Number(g.ui.form["trade.n"] ?? 100))),
   sell: (g) => err(g, sellGoods(g.st, g.me, (g.ui.form["trade.good"] ?? "food") as Good, Number(g.ui.form["trade.n"] ?? 100))),
-  dipSel: (g, a) => { g.ui.form["dip.sel"] = a; delete g.ui.form["dip.kind"]; },
+  dipSel: (g, a) => { g.ui.form["dip.sel"] = a; delete g.ui.form["dip.kind"]; for (const key of Object.keys(g.ui.form)) if (key.startsWith("dip.cede.") || key === "dip.annex" || key === "dip.vassal" || key === "dip.rep") delete g.ui.form[key]; g.ui.form["dip.gold"] = "0"; },
+  dipCedeOcc: (g) => { const to = g.ui.form["dip.sel"]; for (const s of g.st.settlements) if (s.owner === to && s.controller === g.st.player) g.ui.form[`dip.cede.${s.id}`] = "1"; },
   propose: (g) => {
     const to = g.ui.form["dip.sel"];
     const kind = (g.ui.form["dip.kind"] ?? (warBetween(g.st, g.st.player, to) ? "peace" : "nonAggression")) as Proposal["kind"];

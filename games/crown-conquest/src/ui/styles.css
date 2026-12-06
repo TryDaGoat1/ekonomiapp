@@ -433,3 +433,17 @@ button.uchip { cursor: pointer; }
   .panel { height: calc(100% - var(--top-h) - 60px); }
   .context { max-height: calc(100% - var(--top-h) - 70px); }
 }
+
+/* ---- peace treaty table ---- */
+.parch .treaty .chip { cursor: pointer; margin: 2px 3px 2px 0; }
+.parch .treaty .chip small { color: var(--tx-3); margin-left: 2px; }
+.parch .treaty .chip.on { border-color: var(--brass); background: #3a2e1a; }
+.parch .treaty .chip input { margin: 0; }
+.parch .treaty .ck { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.parch .treaty .ck small { color: var(--tx-3); }
+.parch .treaty input[type="number"] { margin-left: 4px; }
+.parch .card.good-card { border-color: #4c6a30; color: var(--good); }
+.parch .card.good-card b { color: var(--good); }
+.parch .balance { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--pn-line); background: var(--pn-0); }
+.parch .balance .bl { display: flex; justify-content: space-between; font-size: 12px; color: var(--tx-2); }
+.parch .balance .bl b { color: var(--tx); }

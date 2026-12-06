@@ -11,6 +11,7 @@ import { flagSvg } from "../render/flags";
 import { icon } from "../render/icons";
 import { moraleCap } from "../sim/battle";
 import { supplyCapacity, supplySource, surrenderChance } from "../sim/control";
+import { burn, canTreat, demandSurrender, orderStorm, plunder, plunderLoot, setLevy, stormCheck } from "../sim/war";
 import { atWar, popOf } from "../sim/economy";
 import { assignCommander, canMerge, disband, mergeFormations, monthlyUpkeep, reinforce, resupplyAmmo, speedKmh, splitFormation, trainingCap } from "../sim/military";
 import { SHIPS, disembark, embark, fleetCargo, fleetPower } from "../sim/naval";
@@ -170,8 +171,47 @@ function settlementCtx(g: Game, id: number): string {
       ${enemy && s.siegeBy === st.player ? `<span>Surrender chance / day</span><span>${pct(surrenderChance(st, s, st.player), 1)}</span>` : ""}
     </div>
     ${here.length ? `<h3>Quartered here</h3>${here.map((f) => `<div class="list-item" data-act="selOne" data-arg="${f.id}">${icon(ROLE_INFO[f.role].icon, 14)} <span class="grow">${esc(f.name)}</span> ${fmt(f.men)}</div>`).join("")}<button class="btn small" data-act="selectQuartered" data-arg="${s.id}">Select all</button>` : ""}
-    ${enemy ? `<p class="note">Enemy settlement. Select formations and right-click it (or use the Siege order) to lay siege. Bombards and trebuchets breach walls; siege kits allow assaults.</p>` : ""}
+    ${enemy ? siegeBox(g, s) : ""}
+    ${mine ? occupationBox(g, s) : ""}
     ${mine ? `<div class="row"><button class="btn small" data-act="section" data-arg="population">Manage</button><button class="btn small" data-act="section" data-arg="military">Recruit</button></div>` : ""}</div>`;
+}
+
+function siegeBox(g: Game, s: import("../sim/types").Settlement): string {
+  const st = g.st, me = st.player;
+  const walls = s.wallMax > 0 && s.wallHp > 0;
+  const breach = s.wallHp < s.wallMax * 0.35;
+  if (s.siegeBy !== me) {
+    return `<p class="note">${walls ? `Its walls keep your troops out. Lay siege (Siege order or right-click with formations selected), then starve the garrison, bombard the walls with catapults, trebuchets or cannon, or storm them with siege kits.` : `No standing walls: march in with the Siege order and the town falls once the garrison is beaten.`}</p>`;
+  }
+  const why = stormCheck(st, s, me);
+  const storming = s.stormBy === me && st.minute < (s.stormUntil ?? 0);
+  const day = Math.floor(st.minute / 1440);
+  const guns = st.formations.filter((f) => f.owner === me && f.guns > 0 && Math.hypot(f.x - s.x, f.y - s.y) < 2).reduce((a, f) => a + f.guns, 0);
+  return `<h3>Siege</h3><div class="meters">
+      ${s.wallMax ? meter("Walls", s.wallHp, s.wallMax, breach ? "Breached" : pct(s.wallHp / s.wallMax), breach ? "bad" : "") : ""}
+      ${meter("Food", s.garrisonFood, 30, `${Math.round(s.garrisonFood)} d`, s.garrisonFood < 10 ? "bad" : "")}
+    </div>
+    <div class="note">${guns ? `${guns} siege guns firing on the walls.` : walls ? "No siege guns in range: bring catapults, trebuchets or cannon within 1 km to breach the walls." : ""} ${breach ? "Troops with the Siege order assault through the breach." : ""}</div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn small ${storming ? "on" : ""}" data-act="storm" data-arg="${s.id}" ${why ? `disabled title="${esc(why)}"` : ""}>${icon("swords", 14)} ${storming ? "Storming…" : breach ? "Storm the breach" : "Escalade"}</button>
+      <button class="btn small" data-act="parley" data-arg="${s.id}" ${(s.parleyAt ?? -1) === day ? "disabled" : ""}>${icon("flag", 14)} Demand surrender</button>
+    </div>${why ? `<div class="note">${esc(why)}</div>` : ""}`;
+}
+
+function occupationBox(g: Game, s: import("../sim/types").Settlement): string {
+  const st = g.st, me = st.player;
+  if (s.owner === me && s.core === me) return s.levy ? `<div class="row"><button class="btn small on" data-act="levy" data-arg="${s.id}">War levy on · lift it</button></div>` : "";
+  const sacked = s.sackedAt != null && st.minute - s.sackedAt < 1440 * 365;
+  const burned = s.burnedAt != null && st.minute - s.burnedAt < 1440 * 730;
+  if (burned) return `<p class="note bad">The town lies in ashes.</p>`;
+  const busy = canTreat(st, s, me);
+  return `<h3>Conquered town</h3>
+    <p class="note">${s.owner !== me ? "You hold it by force; a peace treaty can make it yours." : "Taken in war."} How it is treated is remembered by its people and their former lord.</p>
+    <div class="row">
+      <button class="btn small ${s.levy ? "on" : ""}" data-act="levy" data-arg="${s.id}" ${busy ? "disabled" : ""} data-tip="About twice the usual tax; happiness falls every day">${icon("coin", 14)} ${s.levy ? "War levy on" : "War levy"}</button>
+      <button class="btn small" data-act="plunder" data-arg="${s.id}" ${busy || sacked ? "disabled" : ""} data-tip="Gold and goods now; people die or flee">${icon("chest", 14)} ${sacked ? "Sacked" : `Plunder (~${fmt(plunderLoot(s))} gold)`}</button>
+      <button class="btn small danger" data-act="burn" data-arg="${s.id}" ${busy ? "disabled" : ""}>${icon("fire", 14)} Burn down</button>
+    </div>${busy ? `<div class="note">${esc(busy)}</div>` : ""}`;
 }
 
 function fleetCtx(g: Game, fl: import("../sim/types").Fleet): string {
@@ -196,6 +236,17 @@ function ghostCtx(g: Game, id: number): string {
 // ------------------------------------------------------------------ actions
 const sel = (g: Game) => g.selectedFormations();
 export const contextActions: Record<string, Action> = {
+  storm: (g, a) => { const s = g.st.settlements[Number(a)]; const r = s ? orderStorm(g.st, s, g.st.player) : ""; g.note(r || `Assault on ${s.name} ordered for the next 12 hours.`, r ? 2 : 1); },
+  parley: (g, a) => { const s = g.st.settlements[Number(a)]; if (!s) return; const r = demandSurrender(g.st, g.world, s, g.st.player); g.note(r || `${s.name} surrendered.`, r ? 2 : 3); g.map.dirty = true; },
+  levy: (g, a) => { const s = g.st.settlements[Number(a)]; if (!s) return; const r = setLevy(g.st, s, g.st.player, !s.levy); if (r) g.note(r, 2); },
+  plunder: (g, a) => {
+    const s = g.st.settlements[Number(a)]; if (!s) return;
+    confirmBox("Plunder", `Sack ${esc(s.name)}? You gain about ${fmt(plunderLoot(s))} gold and goods, but a tenth of its people die or flee and its former lord will not forget.`, "Plunder", () => { const r = plunder(g.st, s, g.st.player); g.note(r || `${s.name} was sacked.`, r ? 2 : 1); g.ui.contextDirty = true; }, true);
+  },
+  burn: (g, a) => {
+    const s = g.st.settlements[Number(a)]; if (!s) return;
+    confirmBox("Burn the town", `Burn ${esc(s.name)} to the ground? It is plundered first; then walls and houses are destroyed and most people are gone. Every realm will think less of you.`, "Burn it", () => { const r = burn(g.st, s, g.st.player); if (r) g.note(r, 2); g.map.dirty = true; g.ui.contextDirty = true; }, true);
+  },
   ctxMore: (g) => { g.ui.form["ctx.more"] = g.ui.form["ctx.more"] === "1" ? "" : "1"; },
   ctxDet: (g) => { g.ui.form["ctx.det"] = g.ui.form["ctx.det"] === "1" ? "" : "1"; },
   deselect: (g) => { g.select([]); g.view.settlement = null; g.view.fleet = null; g.ui.input.ghost = null; g.armed = null; },

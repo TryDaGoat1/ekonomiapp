@@ -4,7 +4,8 @@ import { dayOf, monthIndex } from "../core/calendar";
 import type { World } from "../world/world";
 import { aiTactics, aiThink, rebelThink } from "./ai";
 import { stepFormations, hostile, hotOwners } from "./battle";
-import { dailySupply, hourlyControl } from "./control";
+import { dailyRaids, dailySupply, hourlyControl, watchReports } from "./control";
+import { dailyLevies, dailySieges } from "./war";
 import { dailyConstruction } from "./construction";
 import { monthlyDiplomacy } from "./diplomacy";
 import { dailyEconomy, monthlyEconomy } from "./economy";
@@ -67,6 +68,7 @@ export function step(st: GameState, world: World): StepResult & { dt: number } {
   }
   if (Math.floor(st.minute / 60) !== prevHour) {
     hourlyControl(st, world);
+    watchReports(st, world);
     for (const kid of st.order) {
       const k = st.kingdoms[kid];
       if (k.alive && !k.player && st.minute >= k.ai.nextThink) { aiThink(st, world, k); k.ai.nextThink = st.minute + 1440 * 2; }
@@ -84,6 +86,9 @@ export function step(st: GameState, world: World): StepResult & { dt: number } {
     }
     for (const f of st.formations) dailyTraining(st, f);
     dailySupply(st, world);
+    dailySieges(st, world);
+    dailyLevies(st);
+    dailyRaids(st, world);
     dailyConstruction(st, world);
     dailyMarket(st);
     dailyEvents(st, world);

@@ -40,13 +40,16 @@ export class Camera {
     this.clamp();
   }
 
-  /** Keeps the view inside the map: the map always fills the screen and its edge is never passed. */
+  /**
+   * Keeps the view on the map. Fully zoomed out the whole map is visible inside a frame;
+   * closer in, the map edge is never passed. If the map is narrower than the screen it is centred.
+   */
   clamp(): void {
-    this.minScale = Math.max(this.w / this.worldW, this.h / this.worldH);
+    this.minScale = Math.min(this.w / this.worldW, this.h / this.worldH) * 0.94;
     this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale));
     const hw = this.w / 2 / this.scale, hh = this.h / 2 / this.scale;
-    this.x = Math.max(hw, Math.min(this.worldW - hw, this.x));
-    this.y = Math.max(hh, Math.min(this.worldH - hh, this.y));
+    this.x = hw * 2 >= this.worldW ? this.worldW / 2 : Math.max(hw, Math.min(this.worldW - hw, this.x));
+    this.y = hh * 2 >= this.worldH ? this.worldH / 2 : Math.max(hh, Math.min(this.worldH - hh, this.y));
   }
 
   // smooth fly-to

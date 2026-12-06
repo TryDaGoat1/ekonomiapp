@@ -8,13 +8,14 @@ import { atWar, kingdomPop, ownedSettlements, popOf } from "./economy";
 import type { GameState, Kingdom, TreatyType, War } from "./types";
 import type { World } from "../world/world";
 import { addLedger } from "./military";
+import { capitalHeld, peaceCost, peaceLeverage } from "./war";
 
 export type Proposal =
   | { kind: "alliance" | "defensive" | "nonAggression" | "access" }
   | { kind: "trade"; res: ResId; amount: number; gold: number } // proposer sends amount of res per month for gold per month
   | { kind: "buy"; res: ResId; amount: number; gold: number } // proposer buys once
   | { kind: "sell"; res: ResId; amount: number; gold: number } // proposer sells once
-  | { kind: "peace"; cede: number[]; gold: number; vassal: boolean } // target cedes settlements (or proposer if negative gold)
+  | { kind: "peace"; cede: number[]; gold: number; vassal: boolean; annex?: boolean; reparations?: number } // target cedes settlements (or proposer if negative gold); reparations = gold per month for five years
   | { kind: "ceasefire" }
   | { kind: "tribute"; gold: number } // target pays proposer each month
   | { kind: "vassal" }
@@ -102,18 +103,14 @@ export function evaluate(st: GameState, from: string, to: string, p: Proposal): 
     }
     case "peace": {
       if (!war) return { accept: false, score: -100, reasons: ["We are not at war."] };
-      const ws = warScore(st, to, from); // B's perspective
-      score += -ws * 1.2 + B.warExhaustion * 0.6 + (ratio > 1 ? (ratio - 1) * 25 : (ratio - 1) * 15);
-      reasons.push(`War score ${ws >= 0 ? "+" : ""}${Math.round(ws)} for us`);
-      if (B.warExhaustion > 20) reasons.push("Our people are weary of war");
-      const cededValue = p.cede.reduce((a, id) => a + (st.settlements[id].kind === "city" ? 14 : 8), 0);
-      score -= cededValue;
-      if (p.cede.some((id) => st.settlements[id].controller !== from)) { score -= 40; reasons.push("You do not hold the lands you demand"); }
-      if (p.cede.some((id) => st.settlements[id].id === B.capital)) { score -= 60; reasons.push("We will never surrender our capital"); }
-      score -= p.gold / Math.max(200, B.gold) * 20;
-      if (p.vassal) { score -= 35; reasons.push("Submission is a heavy price"); }
-      score += 10;
-      break;
+      const cost = peaceCost(st, from, to, p);
+      const lev = peaceLeverage(st, from, to, ratio);
+      score = lev.total - cost.total + rel * 0.1;
+      reasons.length = 0;
+      reasons.push(`Your leverage ${Math.round(lev.total)} against demands worth ${Math.round(cost.total)}`);
+      for (const [n, v] of lev.parts) if (Math.abs(v) >= 1) reasons.push(`${n} ${v >= 0 ? "+" : ""}${Math.round(v)}`);
+      if (!p.annex && p.cede.includes(B.capital) && !capitalHeld(st, from, to)) { score -= 60; reasons.push("We will never surrender our capital"); }
+      return { accept: score >= 0, score, reasons };
     }
     case "ceasefire": {
       if (!war) return { accept: false, score: -100, reasons: ["We are not at war."] };
@@ -219,11 +216,20 @@ export function deliveryDays(st: GameState, a: string, b: string): number {
 
 function makePeace(st: GameState, world: World, from: string, to: string, p: Extract<Proposal, { kind: "peace" }>): void {
   const A = st.kingdoms[from], B = st.kingdoms[to];
-  for (const id of p.cede) {
+  const cede = p.annex ? st.settlements.filter((s) => s.owner === to).map((s) => s.id) : p.cede;
+  for (const id of cede) {
     const s = st.settlements[id];
     s.owner = from;
     s.controller = from;
     s.autonomy = "direct";
+    s.siegeBy = null; s.siegeDays = 0; s.occupation = 0; s.occupier = null;
+  }
+  if (p.annex) {
+    // towns the annexed realm held of third parties go back to their owners
+    for (const s of st.settlements) if (s.controller === to && s.owner !== to) s.controller = s.owner;
+    // the realm's treasury and stores pass to the victor
+    A.gold += Math.max(0, B.gold); addLedger(A, "income", "Annexed treasury", Math.max(0, B.gold)); B.gold = 0;
+    for (const r of Object.keys(B.stock) as ResId[]) { A.stock[r] += B.stock[r]; B.stock[r] = 0; }
   }
   // occupied lands not ceded return to their owners
   for (const s of st.settlements) {
@@ -232,10 +238,11 @@ function makePeace(st: GameState, world: World, from: string, to: string, p: Ext
   }
   if (p.gold > 0) { const g = Math.min(B.gold, p.gold); B.gold -= g; A.gold += g; addLedger(A, "income", "War reparations", g); addLedger(B, "expense", "War reparations", g); }
   if (p.gold < 0) { const g = Math.min(A.gold, -p.gold); A.gold -= g; B.gold += g; addLedger(B, "income", "War reparations", g); addLedger(A, "expense", "War reparations", g); }
-  if (p.vassal) addTreaty(st, "vassal", from, to, 0);
+  if (p.vassal && !p.annex) addTreaty(st, "vassal", from, to, 0);
+  if ((p.reparations ?? 0) > 0 && !p.annex) addTreaty(st, "tribute", to, from, st.minute + 1440 * 365 * 5, { gold: p.reparations });
   const w = warBetween(st, from, to);
   if (w) endWar(st, w, from, to);
-  addTreaty(st, "truce", from, to, st.minute + 1440 * 365 * 2);
+  if (!p.annex) addTreaty(st, "truce", from, to, st.minute + 1440 * 365 * 2);
   for (const f of st.formations) {
     // armies on foreign soil walk home
     const r = world.regionAt(f.x, f.y);
@@ -244,7 +251,7 @@ function makePeace(st: GameState, world: World, from: string, to: string, p: Ext
       if (cap) { f.order = { type: "move", x: cap.x, y: cap.y }; f.path = null; }
     }
   }
-  const text = `Peace between ${A.name} and ${B.name}.${p.cede.length ? ` Ceded: ${p.cede.map((i) => st.settlements[i].name).join(", ")}.` : ""}`;
+  const text = p.annex ? `${A.name} annexed ${B.name}.` : `Peace between ${A.name} and ${B.name}.${cede.length ? ` Ceded: ${cede.map((i) => st.settlements[i].name).join(", ")}.` : ""}`;
   st.chronicle.push({ t: st.minute, text });
   note(st, A.player || B.player ? 3 : 1, "diplomacy", text);
   checkElimination(st, world, to);

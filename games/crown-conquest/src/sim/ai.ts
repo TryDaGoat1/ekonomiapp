@@ -13,6 +13,7 @@ import { checkFormation, createFormation, equipmentNeeds, recruit, type Formatio
 import { addOrder, expandWorkshops, sellGoods, buyGoods, workshopCost } from "./production";
 import type { Formation, GameState, Kingdom, Settlement } from "./types";
 import { canSee } from "./vision";
+import { describeTerms, victorTerms } from "./war";
 
 const PERS = {
   aggressive: { army: 1.4, tax: 14, war: 0.14 },
@@ -167,6 +168,21 @@ function diplomacy(st: GameState, world: World, k: Kingdom, rng: Rng): void {
         const v = propose(st, world, k.id, e, { kind: "peace", cede: occ, gold: Math.round(E.gold * 0.2), vassal: false });
         if (v.accept) return;
       }
+      if (ws > 30 && E.player && !st.events.some((x) => (x.kind === "peaceDemand" || x.kind === "peaceOffer") && x.data?.from === k.id)) {
+        const terms = victorTerms(st, k.id, e);
+        if (terms.cede.length || terms.annex) {
+          st.events.push({
+            id: st.nextId++, kingdom: e, kind: "peaceDemand", title: `${k.name} demands terms`,
+            text: `Envoys of ${k.ruler} offer peace in return for ${describeTerms(st, terms)}.`,
+            options: [
+              { label: "Accept the terms", effect: "acceptTerms", tip: "The war ends on their terms." },
+              { label: "Refuse", effect: "refuse", tip: "The war continues." },
+            ],
+            expires: st.minute + 1440 * 20, data: { from: k.id, terms: JSON.stringify(terms) },
+          });
+          continue;
+        }
+      }
       if ((ws < -10 || k.warExhaustion > 45) && !E.player) {
         const v = propose(st, world, k.id, e, { kind: "peace", cede: [], gold: 0, vassal: false });
         if (v.accept) return;
@@ -219,7 +235,11 @@ function operations(st: GameState, world: World, k: Kingdom): void {
   const cap = st.settlements[k.capital];
   if (!cap) return;
   const war = anyWar(st, k.id);
-  const army = field.filter((f) => !f.routing && f.men >= 50);
+  const all = field.filter((f) => !f.routing && f.men >= 50);
+  if (!war) for (const f of all) delete f.raid;
+  // raiding starts once a war has run for a month and the front has formed
+  const raiding = war && st.wars.some((w) => (w.attackers.includes(k.id) || w.defenders.includes(k.id)) && st.minute - w.start > 1440 * 30);
+  const army = raiding ? raids(st, world, k, all) : all;
   const myMen = army.reduce((a, f) => a + f.men * proficiency(f), 0);
   const cx = army.reduce((a, f) => a + f.x * f.men, 0) / Math.max(1, army.reduce((a, f) => a + f.men, 0));
   const cy = army.reduce((a, f) => a + f.y * f.men, 0) / Math.max(1, army.reduce((a, f) => a + f.men, 0));
@@ -265,6 +285,66 @@ function operations(st: GameState, world: World, k: Kingdom): void {
   const def = enemies.filter((e) => Math.hypot(e.x - target!.x, e.y - target!.y) < 40).reduce((a, e) => a + e.men * 0.8, 0) + target.garrison * 0.5;
   if (def > myMen * 1.3) { marchArmy(st, world, army, cap.x, cap.y, "garrison", cap.id); k.ai.target = null; return; }
   marchArmy(st, world, army, target.x, target.y, "siege", target.id);
+}
+
+/**
+ * Raiding parties: a share of the army (light and mounted troops first) is detached to strike
+ * enemy towns behind the front. Most follow the roads; some go cross-country through forest
+ * to avoid the defender's works. Returns the formations left for the main army.
+ */
+function raids(st: GameState, world: World, k: Kingdom, army: Formation[]): Formation[] {
+  const rng = new Rng((st.rng ^ (k.capital * 2654435761)) >>> 0);
+  const total = army.reduce((a, f) => a + f.men, 0);
+  const max = k.personality === "aggressive" || k.personality === "expansionist" ? 3 : k.personality === "cautious" ? 1 : 2;
+  const raiders = army.filter((f) => f.raid);
+  for (const f of raiders) {
+    const t = st.settlements[f.raid!.target];
+    const there = t && Math.hypot(t.x - f.x, t.y - f.y) < 3;
+    const walled = t && t.wallHp > t.wallMax * 0.35 && t.garrison > 0 && f.men < t.garrison * 3;
+    const over = !t || st.minute > f.raid!.until || f.men < 80 || f.supply < 2 || !atWar(st, k.id, t.controller) || (there && walled);
+    if (over) {
+      const next = f.men >= 80 && f.supply >= 2 && st.minute <= f.raid!.until ? raidTarget(st, world, k, f, rng, t?.id) : null;
+      if (next) sendRaid(st, world, f, next, f.raid!.route, f.raid!.until);
+      else delete f.raid;
+    } else if (f.order.type !== "siege" && f.order.type !== "attack" && f.order.type !== "charge") sendRaid(st, world, f, t, f.raid!.route, f.raid!.until);
+  }
+  let n = army.filter((f) => f.raid).length;
+  let raidMen = army.filter((f) => f.raid).reduce((a, f) => a + f.men, 0);
+  const pool = army.filter((f) => !f.raid && f.guns === 0 && f.wagons === 0 && f.men >= 150 && f.men <= 1500)
+    .sort((a, b) => (isCavalry(b.role) ? 1 : 0) - (isCavalry(a.role) ? 1 : 0) || a.men - b.men);
+  for (const f of pool) {
+    if (n >= max || army.length - n < 2 || raidMen + f.men > total * 0.35 || !rng.chance(0.6)) break;
+    const t = raidTarget(st, world, k, f, rng);
+    if (!t) continue;
+    sendRaid(st, world, f, t, rng.chance(0.65) ? "road" : "wild", st.minute + 1440 * 45);
+    n++; raidMen += f.men;
+    if (st.kingdoms[t.controller]?.player) st.chronicle.push({ t: st.minute, text: `${k.name} sent raiders towards ${t.name}.`, kingdom: k.id });
+  }
+  return army.filter((f) => !f.raid);
+}
+
+function raidTarget(st: GameState, world: World, k: Kingdom, f: Formation, rng: Rng, not?: number): Settlement | null {
+  let best: Settlement | null = null, bs = -Infinity;
+  for (const s of st.settlements) {
+    if (s.id === not || s.controller === "rebels" || !atWar(st, k.id, s.controller)) continue;
+    const d = Math.hypot(s.x - f.x, s.y - f.y);
+    if (d > 320 || !world.sameLand(f.x, f.y, s.x, s.y)) continue;
+    const open = s.wallHp <= 0 || s.garrison <= 0 ? 3 : s.wallHp < s.wallMax * 0.35 ? 1 : s.fort <= 1 && f.men > s.garrison * 3 ? 0.5 : -3;
+    const sc = -d / 60 + open - s.garrison / 500 + (s.owner === k.id ? 2 : 0) + rng.next() * 1.5;
+    if (sc > bs) { bs = sc; best = s; }
+  }
+  return best;
+}
+
+function sendRaid(st: GameState, world: World, f: Formation, t: Settlement, route: "road" | "wild", until: number): void {
+  void st;
+  f.raid = { target: t.id, route, until };
+  const a = (f.id * 2.399) % (Math.PI * 2);
+  const x = t.x + Math.cos(a) * 0.9, y = t.y + Math.sin(a) * 0.9;
+  f.order = { type: "siege", x, y, target: t.id };
+  f.path = null; f.base = null; f.drilling = false;
+  pathTo({ world }, f, x, y);
+  if (!isCavalry(f.role)) f.shape = "column";
 }
 
 /** Moves a group in a line, ranged in front of infantry when deploying, artillery and supply behind. */

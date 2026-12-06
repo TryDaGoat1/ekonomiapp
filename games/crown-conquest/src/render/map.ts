@@ -264,8 +264,13 @@ export class MapView {
     if (!v.revealAll) this.updateFog(st);
     const ctx = this.ctx, cam = this.cam, dpr = this.dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // dark table around the map, then the sea inside the map's rectangle
+    const [mx0, my0] = cam.toScreen(0, 0), [mx1, my1] = cam.toScreen(cam.worldW, cam.worldH);
+    const framed = mx0 > -1 || my0 > -1 || mx1 < cam.w + 1 || my1 < cam.h + 1;
+    if (framed) { ctx.fillStyle = "#1b1712"; ctx.fillRect(0, 0, cam.w, cam.h); }
     ctx.fillStyle = "#6f9fb8";
-    ctx.fillRect(0, 0, cam.w, cam.h);
+    ctx.fillRect(Math.max(0, mx0), Math.max(0, my0), Math.min(cam.w, mx1) - Math.max(0, mx0), Math.min(cam.h, my1) - Math.max(0, my0));
+    if (framed) { ctx.save(); ctx.beginPath(); ctx.rect(mx0, my0, mx1 - mx0, my1 - my0); ctx.clip(); } // tiles overhang the edge
 
     this.drawTerrain();
     // world-space layers
@@ -300,7 +305,26 @@ export class MapView {
     this.drawFormations(st, v);
     this.drawBattles(st);
     this.drawPreviews(v);
+    if (framed) { ctx.restore(); this.drawFrame(mx0, my0, mx1, my1); }
     this.dirty = false;
+  }
+
+  /** Brass frame around the map when it is zoomed out far enough to see an edge. */
+  private drawFrame(x0: number, y0: number, x1: number, y1: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.lineJoin = "miter";
+    ctx.strokeStyle = "#0d0b08"; ctx.lineWidth = 9;
+    ctx.strokeRect(x0 - 5.5, y0 - 5.5, x1 - x0 + 11, y1 - y0 + 11);
+    ctx.strokeStyle = "#a8834a"; ctx.lineWidth = 3;
+    ctx.strokeRect(x0 - 4.5, y0 - 4.5, x1 - x0 + 9, y1 - y0 + 9);
+    ctx.strokeStyle = "rgba(168,131,74,0.45)"; ctx.lineWidth = 1;
+    ctx.strokeRect(x0 - 9.5, y0 - 9.5, x1 - x0 + 19, y1 - y0 + 19);
+    ctx.fillStyle = "#a8834a";
+    for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+      ctx.beginPath(); ctx.arc(cx + (cx === x0 ? -4.5 : 4.5), cy + (cy === y0 ? -4.5 : 4.5), 5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
   }
 
   /**
@@ -451,8 +475,18 @@ export class MapView {
     const g = townGeo(this.world, s, capital);
     const m = g.ext * 2.2 * this.cam.scale;
     if (sx < -m || sy < -m || sx > this.cam.w + m || sy > this.cam.h + m) return;
-    void st;
     drawTownGeo(this.ctx, g, s, sx, sy, this.cam.scale, s.wallMax ? s.wallHp / s.wallMax : 1);
+    if (s.burnedAt != null && st.minute - s.burnedAt < 1440 * 730) {
+      // charred ruins, fading as the town is rebuilt over two years
+      const ctx = this.ctx, r = g.ext * this.cam.scale * 1.05;
+      const a = 0.62 * (1 - (st.minute - s.burnedAt) / (1440 * 730));
+      ctx.save();
+      ctx.fillStyle = `rgba(28,22,18,${a.toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(150,60,20,${(a * 0.35).toFixed(3)})`;
+      for (let i = 0; i < 7; i++) { const t = i * 2.4, d = r * (0.2 + (i % 3) * 0.22); ctx.beginPath(); ctx.arc(sx + Math.cos(t) * d, sy + Math.sin(t) * d, r * 0.09, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
   }
 
   private drawStructures(st: GameState, _v: ViewState): void {

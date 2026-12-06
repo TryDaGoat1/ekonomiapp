@@ -7,10 +7,10 @@ import { KINGDOMS } from "../data/kingdoms";
 import { commanderName } from "../data/names";
 import type { World } from "../world/world";
 import { note } from "./battle";
-import { harvestOutlook, popOf, setPolicy, foodNeedPerDay, anyWar } from "./economy";
+import { harvestOutlook, popOf, setPolicy, foodNeedPerDay, anyWar, atWar } from "./economy";
 import { makeFormation, addLedger } from "./military";
 import { buyGoods } from "./production";
-import { declareWar, applyProposal } from "./diplomacy";
+import { declareWar, applyProposal, type Proposal } from "./diplomacy";
 import type { GameEvent, GameState, Kingdom, Settlement } from "./types";
 import { checkElimination } from "./control";
 
@@ -257,6 +257,19 @@ export function resolveEvent(st: GameState, world: World, e: GameEvent, idx: num
       if (st.kingdoms[from]?.alive) applyProposal(st, world, from, k.id, { kind: "peace", cede: [], gold: -Number(e.data?.gold ?? 0), vassal: false });
       break;
     }
+    case "annexAll": {
+      const loser = String(e.data?.loser);
+      if (st.kingdoms[loser]?.alive && atWar(st, k.id, loser)) applyProposal(st, world, k.id, loser, { kind: "peace", cede: [], gold: 0, vassal: false, annex: true });
+      break;
+    }
+    case "treatyTable": return `treaty:${String(e.data?.loser)}`;
+    case "acceptTerms": {
+      const from = String(e.data?.from);
+      const terms = JSON.parse(String(e.data?.terms ?? "{}")) as Extract<Proposal, { kind: "peace" }>;
+      if (st.kingdoms[from]?.alive && atWar(st, k.id, from)) applyProposal(st, world, from, k.id, { ...terms, kind: "peace" });
+      break;
+    }
+    case "fightOn": k.stability = Math.max(0, k.stability - 10); k.warExhaustion = Math.min(100, k.warExhaustion + 10); break;
     case "payPretender": k.gold -= 800; k.stability = Math.min(100, k.stability + 5); break;
     case "arrest": k.stability = Math.max(0, k.stability - 5); break;
     case "ignorePretender": for (const x of st.settlements) if (x.controller === k.id) x.unrest += 25; break;

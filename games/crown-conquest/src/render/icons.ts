@@ -60,6 +60,8 @@ const P: Record<string, string> = {
   trash: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14",
   check: "M4 12l5 5L20 6",
   lock: "M7 11V8a5 5 0 0110 0v3M5 11h14v10H5zM12 15v2",
+  chest: "M3 10h18v10H3zM3 10l2-5h14l2 5M10 13h4v3h-4z",
+  fire: "M12 2c1 4 6 6 6 12a6 6 0 01-12 0c0-3 2-5 3-6 0 3 1 4 2 4 0-4-1-7 1-10z",
   warning: "M12 3l10 18H2zM12 10v5M12 17v1",
   swords: "M4 4l16 16M20 4L4 20M4 4h4M4 4v4M20 4h-4M20 4v4M7 17l-3 3M17 17l3 3",
   clock: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 3",

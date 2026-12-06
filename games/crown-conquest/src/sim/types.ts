@@ -128,6 +128,13 @@ export interface Settlement {
   foodOut: number; // last daily food production (t)
   disease: number; // 0..1 active outbreak severity
   autonomy: "direct" | "occupied" | "autonomous";
+  /** Occupation policy of the current controller (war levy, sack, burning). */
+  levy?: boolean;
+  sackedAt?: number; // minute of the last plundering
+  burnedAt?: number; // minute the town was burned
+  stormBy?: string | null; // a storm of the walls has been ordered by this realm
+  stormUntil?: number;
+  parleyAt?: number; // day a surrender was last demanded
 }
 
 export type OrderType =
@@ -175,6 +182,9 @@ export interface Formation {
   drilling: boolean;
   routing: boolean;
   dugIn: number; // 0..1 entrenchment
+  /** AI raid: a detached group sent into enemy land, by road or cross-country. */
+  raid?: { target: number; route: "road" | "wild"; until: number };
+  spotted?: number; // minute a hostile watchtower last reported this formation
   commander: number | null;
   base: number | null; // settlement it is quartered in (not deployed)
   embarked: number | null; // fleet id
@@ -261,6 +271,8 @@ export interface War {
   start: number;
   score: Record<string, number>; // per primary participant
   name: string;
+  /** Capitals at the start of the war; holding the enemy's original capital forces peace talks. */
+  capitals?: Record<string, number>;
 }
 
 export type TreatyType = "alliance" | "defensive" | "nonAggression" | "access" | "trade" | "truce" | "vassal" | "tribute";

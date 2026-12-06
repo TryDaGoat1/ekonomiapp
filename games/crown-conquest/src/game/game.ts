@@ -174,7 +174,11 @@ export class Game {
         const msg = resolveEvent(this.st, this.world, e, Number(b.dataset.i));
         m.close();
         this.eventOpen = false;
-        if (msg) this.ui.toast({ id: -3, t: this.st.minute, pri: 1, cat: "event", text: msg, read: false });
+        if (msg.startsWith("treaty:")) {
+          // open the peace treaty with the defeated realm
+          this.ui.form["dip.sel"] = msg.slice(7); this.ui.form["dip.kind"] = "peace";
+          this.ui.openSection("diplomacy");
+        } else if (msg) this.ui.toast({ id: -3, t: this.st.minute, pri: 1, cat: "event", text: msg, read: false });
         this.ui.dirtyPanel = true;
         this.ui.refreshTop();
       };

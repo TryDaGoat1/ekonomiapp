@@ -7,6 +7,7 @@ import { note } from "./battle";
 import { addLedger, resupplyAmmo, removeFormation } from "./military";
 import { atWar, popOf } from "./economy";
 import type { Formation, GameState, Kingdom, Settlement } from "./types";
+import { capitalFallen, ensureCapitals, surrenderOdds } from "./war";
 import { isCavalry } from "../data/units";
 
 export function allied(st: GameState, a: string, b: string): boolean {
@@ -46,12 +47,15 @@ export function hourlyControl(st: GameState, world: World): void {
     const atkMen = attackers.filter((f) => f.owner === lead).reduce((a, f) => a + f.men, 0);
     if (s.wallHp > 0 && s.garrison > 0) {
       if (s.siegeBy !== lead) { s.siegeBy = lead; s.siegeDays = 0; if (st.kingdoms[s.controller]?.player) note(st, 3, "war", `${s.name} is under siege by ${st.kingdoms[lead]?.name}.`, s.x, s.y); }
-      // assault with ladders or through breaches
-      const assault = attackers.some((f) => f.order.type === "siege" || f.owner !== st.player);
+      // Walls stop a direct entry. The player's troops pour through a breach on their own;
+      // an escalade over intact walls needs an explicit storm order and siege kits. The AI decides itself.
       const breach = s.wallHp < s.wallMax * 0.35;
       const kits = st.kingdoms[lead]?.equip.siegeKit ?? 0;
+      const ordered = s.stormBy === lead && st.minute < (s.stormUntil ?? 0);
+      const assault = lead !== st.player || ordered || (breach && attackers.some((f) => f.owner === lead && f.order.type === "siege"));
       if (assault && (breach || (st.kingdoms[lead] && kits > 0 && atkMen > s.garrison * 3))) {
         const wallF = breach ? 1.4 : 3.2;
+        if (!breach) st.kingdoms[lead].equip.siegeKit = Math.max(0, kits - Math.ceil(atkMen / 1500));
         const atkLoss = Math.min(atkMen * 0.03, s.garrison * 0.05 * wallF);
         const defLoss = Math.min(s.garrison, (atkMen * 0.012) / wallF);
         s.garrison -= defLoss;
@@ -70,7 +74,7 @@ export function hourlyControl(st: GameState, world: World): void {
 
 let gridCache: { n: number; g: Map<number, number[]> } | null = null;
 /** Buckets of 10 km containing every settlement within 3 km of the bucket. */
-function settlementGrid(st: GameState): Map<number, number[]> {
+export function settlementGrid(st: GameState): Map<number, number[]> {
   if (gridCache && gridCache.n === st.settlements.length) return gridCache.g;
   const g = new Map<number, number[]>();
   for (const s of st.settlements)
@@ -97,6 +101,8 @@ function spreadLoss(st: GameState, fs: Formation[], n: number): void {
 export function captureSettlement(st: GameState, world: World, s: Settlement, by: string): void {
   const prev = s.controller;
   const k = st.kingdoms[by];
+  const capitalFell = st.wars.some((w) => (w.attackers.includes(by) || w.defenders.includes(by)) && ensureCapitals(st, w)[prev] === s.id);
+  s.stormBy = null; s.levy = false;
   s.controller = by;
   s.occupation = 0; s.occupier = null; s.siegeBy = null; s.siegeDays = 0;
   s.garrison = 150;
@@ -119,6 +125,7 @@ export function captureSettlement(st: GameState, world: World, s: Settlement, by
   if (by === st.player || prev === st.player) note(st, 3, "war", text, s.x, s.y);
   if (pk && pk.capital === s.id) moveCapital(st, pk);
   checkElimination(st, world, prev);
+  if (capitalFell && pk?.alive) capitalFallen(st, world, by, prev, s);
 }
 
 export function moveCapital(st: GameState, k: Kingdom): void {
@@ -242,11 +249,46 @@ export function dailySupply(st: GameState, world: World): void {
   }
 }
 
-/** Chance that a besieged settlement agrees to surrender now. */
+/** Chance per day that a besieged settlement surrenders (see war.ts). */
 export function surrenderChance(st: GameState, s: Settlement, by: string): number {
-  const besiegers = st.formations.filter((f) => f.owner === by && Math.hypot(f.x - s.x, f.y - s.y) < 3).reduce((a, f) => a + f.men, 0);
-  const food = s.garrisonFood <= 0 ? 0.45 : s.garrisonFood < 20 ? 0.2 : 0;
-  const walls = s.wallMax ? (1 - s.wallHp / s.wallMax) * 0.3 : 0.3;
-  const ratio = Math.min(0.3, (besiegers / Math.max(100, s.garrison) / 10) * 0.3);
-  return Math.min(0.95, food + walls + ratio + Math.min(0.15, s.siegeDays / 400));
+  return surrenderOdds(st, s, by);
+}
+
+const SIGHT: Partial<Record<string, number>> = { watchtower: 32, tower: 22, fort: 20, castle: 20, camp: 10 };
+
+/** Hourly: the player's watchtowers and forts report enemy columns entering their sight. */
+export function watchReports(st: GameState, world: World): void {
+  const P = st.player;
+  const posts = st.structures.filter((d) => d.owner === P && d.progress >= 1 && d.hp > 0 && SIGHT[d.type]);
+  if (!posts.length) return;
+  for (const f of st.formations) {
+    if (f.embarked != null || f.owner === P || (f.spotted != null && st.minute - f.spotted < 1440 * 2) || !atWar(st, P, f.owner)) continue;
+    const d = posts.find((d) => Math.hypot(d.x - f.x, d.y - f.y) < (SIGHT[d.type] ?? 0));
+    if (!d) continue;
+    f.spotted = st.minute;
+    const town = st.settlements.filter((s) => s.controller === P).sort((a, b) => Math.hypot(a.x - f.x, a.y - f.y) - Math.hypot(b.x - f.x, b.y - f.y))[0];
+    const t = world.terrainAt(f.x, f.y);
+    const route = world.road[world.idx(f.x, f.y)] ? "on the road" : t === T.DenseForest || t === T.LightForest ? "moving through the forest" : "moving cross-country";
+    const near = town ? ` ${Math.round(Math.hypot(town.x - f.x, town.y - f.y))} km from ${town.name}` : "";
+    note(st, f.men > 800 ? 3 : 2, "war", `${d.type === "watchtower" ? "Watchtower" : "Lookouts"}: ~${fmt(Math.round(f.men / 50) * 50)} ${st.kingdoms[f.owner]?.name ?? f.owner} troops ${route}${near}.`, f.x, f.y);
+  }
+}
+
+/** Daily: raiders in enemy land carry off food and coin from the countryside. */
+export function dailyRaids(st: GameState, world: World): void {
+  for (const f of st.formations) {
+    if (!f.raid || f.embarked != null || f.routing) continue;
+    const r = world.regionAt(f.x, f.y);
+    const s = r >= 0 ? st.settlements[r] : undefined;
+    if (!s || !atWar(st, f.owner, s.controller)) continue;
+    const K = st.kingdoms[f.owner], V = st.kingdoms[s.controller];
+    if (!K || !V) continue;
+    const food = Math.min(V.stock.food, f.men * 0.004);
+    const gold = Math.min(V.gold, popOf(s) * 0.0003);
+    V.stock.food -= food; K.stock.food += food * 0.5;
+    V.gold -= gold; K.gold += gold;
+    addLedger(K, "income", "Loot & captured goods", gold);
+    if (s.happiness > 30) s.happiness = Math.max(30, s.happiness - 0.5); // raids anger, but rarely cause revolts alone
+    f.supply = Math.min(f.supply + 1, 30);
+  }
 }

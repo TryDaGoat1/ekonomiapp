@@ -33,6 +33,12 @@ export class Input {
     canvas.addEventListener("pointercancel", this.cancel);
     canvas.addEventListener("wheel", this.wheel, { passive: false });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    // Keep two-finger gestures for the map: without this, mobile browsers (and the app's
+    // embedded view) may take the pinch for page zoom and cancel our pointers.
+    const stop = (e: Event) => { if (e.cancelable) e.preventDefault(); };
+    canvas.addEventListener("touchstart", (e) => { if (e.touches.length > 1) stop(e); }, { passive: false });
+    canvas.addEventListener("touchmove", stop, { passive: false });
+    for (const t of ["gesturestart", "gesturechange", "gestureend"]) canvas.addEventListener(t, stop, { passive: false });
   }
 
   destroy(): void { this.closeMenu(); }
@@ -103,7 +109,11 @@ export class Input {
     this.canvas.classList.remove("grab");
     const g = this.g;
     if (!p) return;
-    if (this.mode === "pinch") { if (this.ptrs.size === 0) this.mode = "none"; return; }
+    if (this.mode === "pinch") {
+      if (this.ptrs.size === 0) this.mode = "none";
+      else { this.mode = "pan"; this.moved = true; this.pinch = null; }
+      return;
+    }
     if (this.mode === "box" && g.view.box) {
       const [a, b, c, d] = g.view.box;
       g.select(g.map.boxSelect(g.st, a, b, c, d), e.shiftKey);

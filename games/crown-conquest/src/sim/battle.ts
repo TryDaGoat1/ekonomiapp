@@ -8,6 +8,7 @@ import { atWar } from "./economy";
 import { footprint, speedKmh, removeFormation, ammoItem } from "./military";
 import type { Battle, Commander, Formation, GameState } from "./types";
 import { canSee } from "./vision";
+import { settlementGrid } from "./control";
 import { WEATHER_INFO, weatherAt, mudAt } from "./weather";
 import { daylight } from "../core/calendar";
 import { Rng } from "../core/rng";
@@ -107,6 +108,7 @@ export function stepFormations(st: GameState, world: World, dt: number, onSubste
     for (let i = 0; i < sub; i++) {
       if (i > 0) { rehash(ctx); onSubstep?.(i); }
       pipeline(ctx, hot.filter((f) => ctx.byId.has(f.id)), dt / sub, true);
+      structureFire(ctx);
       updateBattles(ctx, st.minute + i * (dt / sub));
       ctx.combatThisStep.clear();
     }
@@ -214,6 +216,7 @@ function moveTo(ctx: Ctx, f: Formation, tx: number, ty: number, speedMul = 1): b
   const nx = f.x + Math.cos(h) * Math.min(step, dist), ny = f.y + Math.sin(h) * Math.min(step, dist);
   if (ctx.world.speedFactor(ctx.world.idx(nx, ny), isCavalry(f.role)) <= 0) return true;
   if (blockedByWall(ctx, f, nx, ny)) return true;
+  if (blockedByTownWalls(ctx, f, nx, ny)) return true;
   f.x = nx; f.y = ny;
   f.fatigue = Math.min(100, f.fatigue + (enemyNear ? (speedMul > 1.2 ? 0.9 : 0.08) : 0.012) * ctx.dt * (f.shape === "column" ? 0.6 : 1));
   f.dugIn = 0;
@@ -237,6 +240,19 @@ function blockedByWall(ctx: Ctx, f: Formation, nx: number, ny: number): boolean 
   return false;
 }
 
+/** Intact town walls keep enemies out; a breach (walls below 35%) lets them in. */
+export const TOWN_WALL_KM = 0.45;
+function blockedByTownWalls(ctx: Ctx, f: Formation, nx: number, ny: number): boolean {
+  for (const id of settlementGrid(ctx.st).get(Math.floor(nx / 10) * 4096 + Math.floor(ny / 10)) ?? []) {
+    const s = ctx.st.settlements[id];
+    if (s.wallHp <= 0 || s.garrison <= 0 || s.wallHp < s.wallMax * 0.35) continue;
+    if (Math.hypot(nx - s.x, ny - s.y) >= TOWN_WALL_KM || Math.hypot(f.x - s.x, f.y - s.y) < TOWN_WALL_KM) continue;
+    if (!ctx.wars.has(f.owner + "|" + s.controller) && f.owner !== "rebels") continue;
+    return true;
+  }
+  return false;
+}
+
 export function segIntersect(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): boolean {
   const o = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) => Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px));
   return o(ax, ay, bx, by, cx, cy) !== o(ax, ay, bx, by, dx, dy) && o(cx, cy, dx, dy, ax, ay) !== o(cx, cy, dx, dy, bx, by);
@@ -255,7 +271,8 @@ function followPath(ctx: Ctx, f: Formation, speedMul = 1): boolean {
 export function pathTo(ctx: { world: World }, f: Formation, x: number, y: number): boolean {
   const d = Math.hypot(x - f.x, y - f.y);
   if (d < 6 && ctx.world.speedFactor(ctx.world.idx(x, y), isCavalry(f.role)) > 0) { f.path = [[x, y]]; return true; }
-  const p = ctx.world.path(f.x, f.y, x, y, isCavalry(f.role) ? "cavalry" : "foot");
+  const mode = f.raid ? (f.raid.route === "road" ? "road" : "wild") : isCavalry(f.role) ? "cavalry" : "foot";
+  const p = ctx.world.path(f.x, f.y, x, y, mode) ?? (f.raid ? ctx.world.path(f.x, f.y, x, y, "foot") : null);
   if (!p) return false;
   f.path = p.slice(1);
   if (!f.path.length) f.path = [[x, y]];
@@ -430,6 +447,48 @@ function wallCover(ctx: Ctx, f: Formation, fromX: number, fromY: number): number
   return 1;
 }
 
+/** Defenders fighting on their own ground near their own works know it and are supplied: +15%. */
+function preparedGround(ctx: Ctx, f: Formation): number {
+  const r = ctx.world.regionAt(f.x, f.y);
+  if (r < 0 || ctx.st.settlements[r]?.controller !== f.owner) return 1;
+  for (const s of ctx.st.structures) {
+    if (s.owner !== f.owner || s.progress < 1 || s.hp <= 0) continue;
+    if (Math.abs(s.x - f.x) > 6 && Math.abs(s.x2 - f.x) > 6) continue;
+    const cx = (s.x + s.x2) / 2, cy = (s.y + s.y2) / 2;
+    if (Math.hypot(cx - f.x, cy - f.y) < 3 + Math.hypot(s.x2 - s.x, s.y2 - s.y) / 2) return 1.15;
+  }
+  return 1;
+}
+
+/** Towers, forts, castles and watchtowers shoot at enemies in range. */
+const STRUCT_FIRE: Partial<Record<string, { range: number; shots: number }>> = {
+  watchtower: { range: 0.25, shots: 0.6 }, tower: { range: 0.45, shots: 2.2 }, fort: { range: 0.55, shots: 4 }, castle: { range: 0.7, shots: 7 }, camp: { range: 0.2, shots: 0.6 },
+};
+function structureFire(ctx: Ctx): void {
+  for (const s of ctx.st.structures) {
+    const sf = STRUCT_FIRE[s.type];
+    if (!sf || s.progress < 1 || s.hp <= 0) continue;
+    let best: Formation | null = null, bd = sf.range;
+    near(ctx, s.x, s.y, sf.range, (g) => {
+      if (g.owner === s.owner || g.embarked != null || (!ctx.wars.has(s.owner + "|" + g.owner) && g.owner !== "rebels")) return;
+      const d = Math.hypot(g.x - s.x, g.y - s.y);
+      if (d < bd) { bd = d; best = g; }
+    });
+    if (!best) continue;
+    const t = best as Formation;
+    const armour = ARMOUR_VALUE[t.kit.armour];
+    const kills = sf.shots * ctx.dt * 0.35 * (1 - armour * 0.5) * (t.kit.shield ? 0.8 : 1) * (t.shape === "column" ? 1.4 : 1);
+    const before = t.men;
+    t.men -= Math.min(t.men, kills);
+    t.morale -= (kills / Math.max(1, before)) * 300;
+    const kd = ctx.st.kingdoms[t.owner];
+    if (kd) kd.stats.lost += Math.min(before, kills);
+    t.lastCombat = ctx.st.minute;
+    ctx.combatThisStep.add(t.id);
+    if (t.order.type === "move" || t.order.type === "siege") s.hp -= t.men * 0.002 * ctx.dt; // they hit back at the works
+  }
+}
+
 function melee(ctx: Ctx, a: Formation, d: Formation, splitN: number): void {
   const st = ctx.st, dt = ctx.dt;
   const dir = Math.atan2(a.y - d.y, a.x - d.x); // from defender to attacker
@@ -477,7 +536,7 @@ function melee(ctx: Ctx, a: Formation, d: Formation, splitN: number): void {
   const armour = ARMOUR_VALUE[d.kit.armour] * (d.kit.armour === "heavy" && st.kingdoms[d.owner].tech.includes("fluted") ? 1.1 : 1) + (d.kit.helmet ? 0.08 : 0);
   let def = 1 + armour * (1 - wa.pen) * 2.2 + (d.kit.shield && side === "front" ? 0.35 : 0);
   def *= side === "front" ? sd.front : sd.flank;
-  def *= cmdMod(cd, "defense") * (1 + d.dugIn * 0.4) * settlementCover(ctx, d) * wallCover(ctx, d, a.x, a.y);
+  def *= cmdMod(cd, "defense") * (1 + d.dugIn * 0.4) * settlementCover(ctx, d) * wallCover(ctx, d, a.x, a.y) * preparedGround(ctx, d);
   if (d.routing) def *= 0.5;
   const sideMul = side === "front" ? 1 : side === "flank" ? 1.6 : 2.4;
   // spears and pikes punish cavalry attacking their front
@@ -601,7 +660,8 @@ function bombardWalls(ctx: Ctx, f: Formation, gun: (typeof GUNS)["cannon"], rang
     if (Math.hypot(s.x - f.x, s.y - f.y) > range + 0.6) continue;
     const siegeTrait = ctx.cmd.get(f.id)?.traits.includes("siege") ? 1.3 : 1;
     const mult = st.kingdoms[s.controller]?.tech.includes("starFort") ? 0.7 : 1;
-    s.wallHp = Math.max(0, s.wallHp - f.guns * gun.rate * gun.wall * ctx.dt * siegeTrait * mult);
+    // town walls are thick: a battery of four guns needs a day or two to open a breach
+    s.wallHp = Math.max(0, s.wallHp - f.guns * gun.rate * gun.wall * ctx.dt * siegeTrait * mult * 0.12);
     f.ammo = Math.max(0, f.ammo - (f.guns * gun.rate * ctx.dt) / 10);
     return;
   }

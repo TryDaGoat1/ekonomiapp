@@ -1,5 +1,28 @@
 # Ändringslogg
 
+## 0.12.0 – 2026-12-06
+- **Siffror som syns.** Varje beslut visar direkt vad det gjorde: små markeringar under toppraden, t.ex.
+  "GDP +$1.1 bn → $612 bn", "Arsenal +10", "Approval −2.9" (grönt = bra, rött = dåligt). BNP och stöd syns i
+  toppraden även på mellanstora skärmar.
+- **Husknappen har två nya flikar.** *Overview*: alla nyckeltal med ändring sedan förra månaden, statskassans flöden
+  per år (budgetsaldo, exportintäkter, arméunderhåll utöver budgeten, netto), vad som drar åt olika håll och en
+  logg över vad varje beslut ändrade. *Military*: soldater, utrustningsgrad, vapenlager, industrins kapacitet och
+  underhåll; köp utrustning från egen industri eller importera; ny armé med två reglage; lista med taktik och
+  avveckling. Militärknapparna i landpanelen är borttagna.
+- **Utrustning i procent** (0–100 %). 1 enhet utrustar 1 000 soldater. Utrustningen tas ur vapenlagret; det som
+  fattas köps av den egna industrin (begränsad kapacitet per år). Utrustningen väger mycket tungt i strid: 15 000
+  välutrustade finländare med momentum och erfarenhet slår 120 000 ryssar med nästan ingen utrustning. Utrustning
+  slits i strid. Inkallade i krig får utrustning ur lagret; utan lager sjunker graden.
+- **Underhåll**: löner och slitage per armé. Försvarsbudgeten täcker det vanliga; resten läggs på skulden varje
+  månad. Att avveckla en armé i fredstid sparar pengar, höjer stödet och ger tillbaka utrustningen (det som inte
+  förstörts). I krig sänker avveckling stöd och stabilitet. Spelarens arméer växer inte av sig själva i fred.
+- **Momentum** (segrar höjer, nederlag sänker) och **anfall från flera håll**: varje extra riktning +20 % (högst
+  +50 %) och hårdare tryck på försvararnas moral.
+- **Taktiker** per armé: Balanced, All-out assault (slutar inte förrän provinsen är tagen eller armén nästan är
+  utslagen), Cautious advance, Blitz (snabb och stark de första dagarna), Siege (långsamt, få förluster, nöter ner
+  försvaret), Hold, Fortify (gräver ner sig snabbare) och Elastic defense (ger efter men kostar anfallaren mycket).
+- Exportavtal höjer BNP direkt (och sänker den när avtalet upphör eller bryts).
+
 ## 0.11.0 – 2026-12-05
 - **Arméer kan alltid sättas upp.** Taket på två per år är borta. I stället kostar varje ny armé inom tolv
   månader 35 % mer och väcker mer motstånd: stödet och stabiliteten sjunker mer, grannarna blir oroliga och i

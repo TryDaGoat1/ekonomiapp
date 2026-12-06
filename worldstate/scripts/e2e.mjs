@@ -32,6 +32,7 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   await page.getByTestId("trade-button").click();
   await page.getByTestId("good-goods").click();
   await page.getByTestId("buyers").getByRole("button", { name: /Sell now/ }).first().click();
+  ok(/GDP \+/.test(await page.getByTestId("change-chips").textContent()), `${vp.name}: selling goods shows GDP going up`);
   await page.getByRole("tab", { name: /Contracts/ }).click();
   ok(/Industrial goods to/.test(await page.getByTestId("contracts").textContent()), `${vp.name}: trade contract signed`);
   await page.getByLabel("Close trade").click();
@@ -110,18 +111,37 @@ for (const vp of [{ name: "desktop", width: 1280, height: 800 }, { name: "mobile
   await panel.getByRole("tab", { name: /^War/ }).click();
   await page.screenshot({ path: `${SHOTS}/${vp.name}-11-war-tab.png` });
   {
-    // Kostsamma beslut kräver bekräftelse med följder; Avbryt gör ingenting.
-    const armies0 = await panel.getByTestId("war-army").count();
-    await panel.getByRole("button", { name: /^Raise new army/ }).click();
+    // Militärfliken i husknappen: köp utrustning, sätt upp en armé med två reglage, se siffrorna ändras.
+    await panel.getByRole("button", { name: /^Raise or equip armies/ }).click();
+    const home = page.getByTestId("home-affairs");
+    ok(await page.getByTestId("home-military").count() === 1, `${vp.name}: war tab button opens Home → Military`);
+    const ars0 = await page.getByTestId("arsenal-units").textContent();
+    const order = home.getByRole("button", { name: /^Order \d+ units/ });
+    if (await order.count()) {
+      await order.click();
+      await page.waitForTimeout(200);
+      ok(await page.getByTestId("arsenal-units").textContent() !== ars0, `${vp.name}: buying equipment fills the arsenal`);
+      ok(/Arsenal \+/.test(await page.getByTestId("change-chips").textContent()), `${vp.name}: change chips show the arsenal going up`);
+    }
     const rec = page.getByTestId("recruit");
-    ok(await rec.count() === 1 && /GDP/.test(await rec.textContent()), `${vp.name}: raising an army shows costs and consequences`);
-    const cost0 = await page.getByTestId("recruit-consequences").textContent();
-    await rec.getByTestId("equip-0").click();
-    ok(await page.getByTestId("recruit-consequences").textContent() !== cost0, `${vp.name}: equipment choice changes the price`);
+    ok(/GDP/.test(await rec.textContent()), `${vp.name}: raising an army shows costs and consequences`);
+    const cost0 = await rec.textContent();
+    await rec.getByLabel("Equipment").fill("0");
+    ok(await rec.textContent() !== cost0, `${vp.name}: equipment slider changes the price`);
+    await rec.getByLabel("Soldiers").fill("5");
     await rec.getByLabel("Army name").fill("Home Guard");
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(200);
     await page.screenshot({ path: `${SHOTS}/${vp.name}-12-recruit.png` });
-    await rec.getByRole("button", { name: "Cancel" }).click();
+    await rec.getByRole("button", { name: /^Raise 5k soldiers/ }).click();
+    await page.waitForTimeout(300);
+    ok((await page.getByTestId("military-armies").textContent()).includes("Home Guard"), `${vp.name}: army raised from Home → Military`);
+    ok(/Soldiers \+5k/.test(await page.getByTestId("change-chips").textContent()), `${vp.name}: change chips show soldiers going up`);
+    await home.getByRole("tab", { name: "Overview" }).click();
+    ok((await page.getByTestId("change-log").textContent()).includes("Home Guard"), `${vp.name}: overview lists what the decision changed`);
+    ok(/\$/.test(await page.getByTestId("net-flow").textContent()), `${vp.name}: overview shows treasury flows`);
+    await page.screenshot({ path: `${SHOTS}/${vp.name}-12b-overview.png` });
+    await home.getByRole("button", { name: "Close home affairs" }).click();
+    const armies0 = await panel.getByTestId("war-army").count();
     await panel.getByRole("button", { name: /^Air strike/ }).click();
     ok(/Are you sure/.test(await page.getByTestId("confirm-action").textContent()), `${vp.name}: air strike asks "are you sure"`);
     await page.getByTestId("confirm-action").getByRole("button", { name: "Cancel" }).click();

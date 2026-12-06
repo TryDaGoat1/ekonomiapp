@@ -93,6 +93,10 @@ Historik och andra länders skuldkriser i `history.ts`.
 ## Arméer och handel
 Varje land har förutsättningar (`forces.ts`): hur stora arméer befolkningen räcker till och hur modern utrustning
 industrin klarar. Spelaren väljer namn, storlek och utrustning; inget årstak men stigande kostnad och motstånd.
+Utrustning i procent (1 enhet = 1 000 soldater), vapenlager, egen industri med årskapacitet och import.
+Underhåll utöver försvarsbudgeten belastar skulden; avveckling i fred sparar och ger tillbaka utrustningen.
+Strid (`combat.ts`): utrustning väger tyngst, sedan momentum, erfarenhet och moral; anfall från flera håll ger
+bonus; åtta taktiker styr anfall, förluster, uthållighet och fart. Nyckeltal och ändringar: `readout.ts`.
 Handel (`trade.ts`): exportkapacitet per vara, köpare med behov och betalningsvilja, direktförsäljning eller
 förhandling (chatt + reglage). Betalning i pengar eller motprestationer; importerad utrustning hamnar i vapenlagret.
 

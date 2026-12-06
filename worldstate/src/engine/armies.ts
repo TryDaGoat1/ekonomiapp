@@ -13,7 +13,7 @@ import { newId } from "./scenario";
 import { militaryStrength } from "./stats";
 import { sideOf } from "./war";
 import { defenseStrength, fieldStrength, fightDay, seedHidden, supplyOf, tacticOf } from "./combat";
-import { doctrine, equipOf } from "./forces";
+import { addArsenal, arsenalOf, doctrine, equipOf } from "./forces";
 import type { Army, CountryId, War, WorldState } from "./types";
 
 // ---------- Städer ----------
@@ -281,9 +281,18 @@ function monthlyArmies(w: WorldState) {
     if (!list.length) { if (player) continue; const site = garrisonSites(w, c.id)[0]; if (site) createArmy(w, c.id, target * 0.5, site); continue; }
     if (player && !isAtWar(w, c.id)) continue;
     if (cur < target) {
-      const add = (target - cur) * (isAtWar(w, c.id) ? (player ? 0.08 : 0.12) : 0.06);
-      for (const a of list) { const extra = (add * a.size) / Math.max(1, cur); if (player) a.equip = (equipOf(w, a) * a.size) / (a.size + extra); a.size += extra; }
-      if (player) applyAll(w, [{ type: "spend", country: c.id, pct: ((add * doctrine(w, c.id).wage) / Math.max(1, c.stats.gdp)) * 100, label: "Replacing war losses" }]);
+      const add = (target - cur) * (isAtWar(w, c.id) ? (player ? 0.05 : 0.12) : 0.06);
+      for (const a of list) {
+        const extra = (add * a.size) / Math.max(1, cur);
+        if (player) {
+          // De inkallade får utrustning ur vapenlagret så långt det räcker; annars sjunker arméns utrustningsgrad.
+          const e = equipOf(w, a), take = Math.min(arsenalOf(w, c.id), (extra * e) / 100);
+          if (take > 0) addArsenal(w, c.id, -take);
+          a.equip = Math.min(100, (e * a.size + take * 100) / (a.size + extra));
+        }
+        a.size += extra;
+      }
+      if (player) applyAll(w, [{ type: "spend", country: c.id, pct: ((add * doctrine(w, c.id).wage) / Math.max(1, c.stats.gdp)) * 100, label: "Wartime call-ups" }]);
     } else if (!player && cur > target * 1.3) for (const a of list) a.size *= 0.98;
   }
 }

@@ -46,21 +46,21 @@ export default function TopBar() {
       <HomeButton />
       <TradeButton />
       <TreasuryButton />
-      <dl className="hidden items-center gap-5 xl:flex">
+      <dl className="hidden items-center gap-5 md:flex">
         <Kpi k="GDP" v={fmtUsdBn(s.gdp)} />
-        <Kpi k="Growth" v={`${s.gdpGrowth.toFixed(1)}%`} tone={s.gdpGrowth < 0 ? "danger" : undefined} />
-        <Kpi k="Inflation" v={`${s.inflation.toFixed(1)}%`} tone={s.inflation > 8 ? "warn" : undefined} />
+        <Kpi xl k="Growth" v={`${s.gdpGrowth.toFixed(1)}%`} tone={s.gdpGrowth < 0 ? "danger" : undefined} />
+        <Kpi xl k="Inflation" v={`${s.inflation.toFixed(1)}%`} tone={s.inflation > 8 ? "warn" : undefined} />
         <Kpi k="Approval" v={String(Math.round(s.approval))} tone={s.approval < 35 ? "warn" : undefined} />
-        <Kpi k="Stability" v={String(Math.round(s.stability))} tone={s.stability < 35 ? "danger" : undefined} />
+        <Kpi xl k="Stability" v={String(Math.round(s.stability))} tone={s.stability < 35 ? "danger" : undefined} />
       </dl>
       <IconButton icon="menu" label={t("panel.menu")} onClick={() => setMenuOpen(true)} className="hidden lg:grid" />
     </header>
   );
 }
 
-function Kpi({ k, v, tone }: { k: string; v: string; tone?: "warn" | "danger" }) {
+function Kpi({ k, v, tone, xl }: { k: string; v: string; tone?: "warn" | "danger"; xl?: boolean }) {
   return (
-    <div className="leading-tight">
+    <div className={cx("leading-tight", xl && "hidden xl:block")}>
       <dt className="text-[10px] tracking-wide text-ink-3 uppercase">{k}</dt>
       <dd className={cx("tabular text-sm", tone === "danger" ? "text-danger" : tone === "warn" ? "text-warn" : "text-ink")}>{v}</dd>
     </div>

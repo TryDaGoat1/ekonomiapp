@@ -1,5 +1,15 @@
 # Status
 
+## Testat och fungerar (0.12)
+- 147 enhetstester gröna (nytt: 15k välutrustade med momentum slår 120k dåligt utrustade, anfall från två håll ger
+  bättre odds, taktik "All-out assault", avveckling ger tillbaka utrustning och höjer stödet, köp och import fyller
+  vapenlagret, inkallade tar utrustning ur lagret, försäljning höjer BNP och syns som ändring).
+- Webbläsartest 1280 px och 390 px gröna (nytt: försäljning visar "GDP +", krigsfliken öppnar Home → Military,
+  köp av utrustning fyller lagret, reglaget ändrar priset, armé sätts upp, översikten visar ändringsloggen).
+- Manuellt (skärmbilder 1280/390): militärfliken, översikten, arméfönstret med taktik och utrustning.
+- Inte testat: balansen över många år och spel med många arméer i taktiker samtidigt; datorstyrda länder köper
+  ingen utrustning och väljer inga taktiker själva. Bara mörkt tema kontrollerat.
+
 ## Testat och fungerar (0.11)
 - 140 enhetstester gröna (nytt: ländernas förutsättningar, namn/storlek/utrustning styr pris och armé, vapenlager
   krävs för utrustning över egen nivå, inget årstak men stigande kostnad, relationer sjunker globalt; handel:

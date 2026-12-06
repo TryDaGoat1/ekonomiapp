@@ -16,8 +16,10 @@ import type { WorldState } from "@/engine/types";
 import { useGame } from "@/store/game";
 import { fmtUsdBn } from "@/ui/format";
 import { Badge, Button, Icon, IconButton, cx } from "@/ui/primitives";
+import HomeMilitary from "./HomeMilitary";
+import HomeOverview from "./HomeOverview";
 
-type Tab = "history" | "campaign" | "protests";
+type Tab = "overview" | "military" | "history" | "campaign" | "protests";
 
 export function HomeButton() {
   const w = useGame((s) => s.world);
@@ -26,7 +28,7 @@ export function HomeButton() {
   const n = activeProtests(w).length;
   const camp = !!campaignOf(w);
   return (
-    <button onClick={() => useGame.setState({ home: camp ? "campaign" : n ? "protests" : "history", paused: true })} data-testid="home-button" title="Home affairs: history, elections and protests"
+    <button onClick={() => useGame.setState({ home: camp ? "campaign" : n ? "protests" : "overview", paused: true })} data-testid="home-button" title="Home: key figures, military, history, elections and protests"
       className={cx("relative flex items-center gap-1.5 rounded-sm border px-2 py-1.5 text-[11px] transition-colors duration-150 hover:text-ink", n ? "border-warn/60 text-warn" : camp ? "border-accent/60 text-accent" : "border-line-strong text-ink-2")}>
       <Icon name="home" size={15} />
       <span className="hidden sm:inline">{camp ? "Election" : n ? `Protests ${n}` : "Home"}</span>
@@ -41,7 +43,7 @@ export default function HomeAffairs() {
   if (!w || !tab || typeof document === "undefined") return null;
   const close = () => useGame.setState({ home: null });
   const camp = campaignOf(w);
-  const tabs: [Tab, string][] = [["history", "History"], ["campaign", camp ? "Election campaign" : "Elections"], ["protests", `Protests${activeProtests(w).length ? ` (${activeProtests(w).length})` : ""}`]];
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["military", "Military"], ["history", "History"], ["campaign", camp ? "Election campaign" : "Elections"], ["protests", `Protests${activeProtests(w).length ? ` (${activeProtests(w).length})` : ""}`]];
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-3" onClick={close}>
       <div className="fade-in flex h-[min(720px,94dvh)] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-line-strong bg-panel shadow-overlay" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Home affairs" data-testid="home-affairs">
@@ -50,13 +52,15 @@ export default function HomeAffairs() {
           <div className="flex-1 text-sm font-semibold">Home affairs · {w.countries[w.playerId].name}</div>
           <IconButton icon="close" label="Close home affairs" onClick={close} className="h-7 w-7" />
         </div>
-        <div className="flex border-b border-line px-2" role="tablist">
+        <div className="scroll-thin flex overflow-x-auto border-b border-line px-2" role="tablist">
           {tabs.map(([id, label]) => (
             <button key={id} role="tab" aria-selected={tab === id} onClick={() => useGame.setState({ home: id })}
-              className={cx("-mb-px border-b-2 px-3 py-2 text-xs transition-colors duration-150", tab === id ? "border-accent text-ink" : "border-transparent text-ink-3 hover:text-ink-2")}>{label}</button>
+              className={cx("-mb-px shrink-0 border-b-2 px-3 py-2 text-xs whitespace-nowrap transition-colors duration-150", tab === id ? "border-accent text-ink" : "border-transparent text-ink-3 hover:text-ink-2")}>{label}</button>
           ))}
         </div>
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3">
+          {tab === "overview" && <HomeOverview w={w} />}
+          {tab === "military" && <HomeMilitary w={w} />}
           {tab === "history" && <History w={w} />}
           {tab === "campaign" && <CampaignTab w={w} />}
           {tab === "protests" && <Protests w={w} />}

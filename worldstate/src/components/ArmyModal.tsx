@@ -2,12 +2,14 @@
 /** Arméfönster: statistik, namnbyte och order (flytta via kartan, hållning, generalstab, dela, slå ihop, upplösa). */
 import { useState } from "react";
 import { armyDays, armyPower, enemies, frontProvinces, isIntel, placeName } from "@/engine/armies";
-import { battlesFor, supplyOf } from "@/engine/combat";
+import { battlesFor, supplyOf, TACTICS, tacticOf } from "@/engine/combat";
+import { equipOf, upkeepOf } from "@/engine/forces";
+import { disbandTerms } from "@/engine/ops";
 import { spyView, strikeView, type Terms } from "@/engine/costs";
 import ConfirmAction, { type PendingAction } from "./ConfirmAction";
 import { formatDate } from "@/engine/date";
 import { capitalProvince, PROVINCE } from "@/engine/provinces";
-import type { Army } from "@/engine/types";
+import type { Army, Tactic } from "@/engine/types";
 import { useGame } from "@/store/game";
 import { Badge, Button, Flag, Meter, Modal } from "@/ui/primitives";
 
@@ -60,11 +62,16 @@ export default function ArmyModal() {
           <Stat k="Raised" v={formatDate(a.created)} />
           {known && <Stat k="Condition" v={fatigue < 25 ? "Fresh" : fatigue < 60 ? "Tired" : "Exhausted"} />}
           {known && <Stat k="Supply" v={supply >= 80 ? "Good" : supply >= 55 ? "Strained" : "Poor"} />}
+          {known && <Stat k="Equipped" v={`${Math.round(equipOf(w, a))}%`} />}
+          {known && <Stat k="Tactic" v={tacticOf(a).label} />}
+          {own && <Stat k="Upkeep" v={`$${(Math.round(upkeepOf(w, a) * 100) / 100).toFixed(2)} bn a year`} />}
         </dl>
         {known && (
           <div className="grid grid-cols-2 gap-4 text-xs">
             <div><div className="mb-1 flex justify-between text-ink-3"><span>Morale</span><span className="tabular">{Math.round(a.morale)}</span></div><Meter value={a.morale} tone={a.morale < 30 ? "danger" : a.morale < 50 ? "warn" : "ok"} /></div>
             <div><div className="mb-1 flex justify-between text-ink-3"><span>Experience</span><span className="tabular">{Math.round(a.experience)}</span></div><Meter value={a.experience} tone="accent" /></div>
+            <div><div className="mb-1 flex justify-between text-ink-3"><span>Equipment</span><span className="tabular">{Math.round(equipOf(w, a))}%</span></div><Meter value={equipOf(w, a)} tone={equipOf(w, a) < 25 ? "warn" : "accent"} /></div>
+            <div><div className="mb-1 flex justify-between text-ink-3"><span>Momentum</span><span className="tabular">{Math.round(a.momentum ?? 50)}</span></div><Meter value={a.momentum ?? 50} tone={(a.momentum ?? 50) < 35 ? "warn" : "ok"} /></div>
           </div>
         )}
         {outlook !== null && known && (
@@ -89,6 +96,14 @@ export default function ArmyModal() {
                   <Button key={s} className="!py-1 text-xs" variant={a.stance === s ? "primary" : "default"} onClick={() => act(`${a.name}: ${STANCE_LABEL[s].toLowerCase()}`, { type: "army_order", army: a.id, stance: s })}>{STANCE_LABEL[s]}</Button>
                 ))}
               </div>
+              <label className="block text-xs text-ink-2">
+                <span className="label">Tactic</span>
+                <select aria-label="Tactic" data-testid="army-tactic" value={a.tactic ?? "balanced"} onChange={(e) => act(`${a.name}: ${TACTICS[e.target.value as Tactic].label.toLowerCase()}`, { type: "army_order", army: a.id, tactic: e.target.value })}
+                  className="mt-1 w-full rounded-sm border border-line bg-bg px-2 py-1.5 text-sm text-ink outline-none focus:border-accent/60">
+                  {(Object.keys(TACTICS) as Tactic[]).map((t) => <option key={t} value={t}>{TACTICS[t].label}{TACTICS[t].use !== "any" ? ` (${TACTICS[t].use})` : ""}</option>)}
+                </select>
+                <span className="mt-1 block text-ink-3">{tacticOf(a).text}</span>
+              </label>
               <label className="flex items-center gap-2 text-xs text-ink-2">
                 <input type="checkbox" checked={a.auto} onChange={(e) => act(`${a.name}: ${e.target.checked ? "general staff command" : "direct command"}`, { type: "army_order", army: a.id, auto: e.target.checked })} />
                 Let the general staff command this army (moves to the front automatically)
@@ -107,7 +122,7 @@ export default function ArmyModal() {
             <div className="flex flex-wrap gap-1.5 border-t border-line pt-3">
               {a.size >= 4 && <Button className="!py-1 text-xs" onClick={() => act(`Split ${a.name}`, { type: "army_split", army: a.id })}>Split in two</Button>}
               {nearby.map((b) => <Button key={b.id} className="!py-1 text-xs" onClick={() => act(`Merge ${a.name} into ${b.name}`, { type: "army_merge", army: a.id, into: b.id })}>Merge into {b.name}</Button>)}
-              <Button variant="ghost" className="!py-1 text-xs !text-danger" onClick={() => { if (window.confirm(`Disband ${a.name}?`)) { act(`Disband ${a.name}`, { type: "army_disband", army: a.id }); close(); } }}>Disband</Button>
+              <Button variant="ghost" className="!py-1 text-xs !text-danger" onClick={() => { const t = disbandTerms(w, a); if (window.confirm(`Disband ${a.name}?\n\n${t.units ? `${t.units} units of equipment return to the arsenal. ` : ""}Saves $${t.upkeep} bn a year. Approval ${t.approval >= 0 ? "+" : ""}${Math.round(t.approval * 10) / 10}${t.war ? " (we are at war – people will not like it)" : ""}.`)) { act(`Disband ${a.name}`, { type: "army_disband", army: a.id }); close(); } }}>Disband</Button>
             </div>
           </>
         )}

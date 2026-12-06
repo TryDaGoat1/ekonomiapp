@@ -128,7 +128,7 @@ function WarCard({ w, war }: { w: WorldState; war: War }) {
           ))}
         </ul>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          <Button className="!py-1 text-xs" onClick={() => useGame.setState({ recruit: true, paused: true })}>Raise new army{recruits ? ` (${recruits} this year)` : ""}</Button>
+          <Button className="!py-1 text-xs" onClick={() => useGame.setState({ home: "military", paused: true })}>Raise or equip armies{recruits ? ` (${recruits} raised this year)` : ""}</Button>
           <Button className="!py-1 text-xs" onClick={() => confirm(mobilizeView(w, p), "Mobilize the reserves", { type: "mobilize", country: p }, "Mobilize")}>Mobilize reserves</Button>
         </div>
       </div>

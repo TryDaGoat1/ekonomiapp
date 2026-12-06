@@ -6,6 +6,7 @@ import { arsenalOf, upkeepView } from "./forces";
 import { disbandTerms } from "./ops";
 import { PROVINCE } from "./provinces";
 import { createWorld } from "./scenario";
+import { advanceDay } from "./simulation";
 
 type W = ReturnType<typeof createWorld>;
 function mk(w: W, owner: string, pid: string, size: number, equip: number, momentum: number, exp: number) {
@@ -90,5 +91,17 @@ describe("utrustning, momentum och taktik i strid", () => {
     expect(arsenalOf(w, "SWE")).toBeCloseTo(15, 5);
     expect(w.countries.SWE.stats.debt).toBeGreaterThan(debt);
     expect(applyAll(w, [{ type: "equip_import", country: "SWE", from: "RUS", units: 5 }]).errors[0]).toBeTruthy();
+  });
+
+  test("inkallade i krig får utrustning ur vapenlagret; utan lager sjunker utrustningsgraden", () => {
+    const avg = (w: W) => upkeepView(w).avgEquip;
+    const full = createWorld("UKR", 2), empty = createWorld("UKR", 2);
+    full.arsenal = { UKR: 500 };
+    const e0 = avg(full);
+    for (let d = 0; d < 62; d++) { advanceDay(full); advanceDay(empty); }
+    expect(upkeepView(full).soldiers).toBeGreaterThan(0);
+    expect(arsenalOf(full, "UKR")).toBeLessThan(500);
+    expect(avg(full)).toBeGreaterThan(avg(empty));
+    expect(avg(full)).toBeGreaterThanOrEqual(e0 - 5);
   });
 });

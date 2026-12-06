@@ -24,6 +24,7 @@ import GameMenu from "./GameMenu";
 import MapModeBar from "./MapModeBar";
 import NewsDetail from "./NewsDetail";
 import NewsPanel from "./NewsPanel";
+import ChangeChips from "./ChangeChips";
 import TopBar from "./TopBar";
 
 // Millisekunder per speldag. 1x och 2x är medvetet lugna; 0,5x för den som vill ha extra tid.
@@ -90,6 +91,7 @@ export default function GameScreen() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-bg">
       <TopBar />
+      <ChangeChips />
       <div className="flex min-h-0 flex-1">
         {g.panels.left && !side ? (
           <aside className="hidden w-[320px] shrink-0 flex-col border-r border-line bg-panel lg:flex"><CountryPanel onCollapse={() => g.togglePanel("left")} /></aside>

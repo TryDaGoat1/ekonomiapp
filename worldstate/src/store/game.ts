@@ -8,6 +8,7 @@ import type { ChatMessage, NewsItem, WorldState } from "@/engine/types";
 import { AUTOSAVE_SLOT, storage } from "@/storage/saves";
 import type { MapMode } from "@/map/modes";
 import { applyAll } from "@/engine/actions";
+import { diffReadout, readout, type Readout } from "@/engine/readout";
 import { newsChoices } from "./reactions";
 import { placeName } from "@/engine/armies";
 
@@ -78,8 +79,10 @@ interface GameStore {
   crisisPrompt: string | null;
   /** Statskassans fönster och flik. */
   treasury: "overview" | "budget" | "debt" | null;
-  /** Fönstret för att sätta upp en ny armé. */
-  recruit: boolean;
+  /** Senaste synliga förändringen av nyckeltalen (visas en stund under toppraden). */
+  changes: { id: number; label: string; items: import("@/engine/readout").Change[] } | null;
+  /** Logg över förändringar från spelarens beslut i denna session (nyast först). */
+  changeLog: { id: number; date: string; label: string; items: import("@/engine/readout").Change[] }[];
   /** Handelsfönstret: vald vara (eller null för översikten); null = stängt. */
   tradeView: { good: import("@/engine/trade").TradeGood | null; tab: "market" | "contracts" } | null;
   /** Fredskonferensen är öppen på kartan, och vilket verktyg som används vid klick. */
@@ -90,7 +93,7 @@ interface GameStore {
   /** Kort notis (resultat av en åtgärd). */
   notice: string | null;
   /** Inrikesfönstret (valrörelse, protester, historik). */
-  home: "history" | "campaign" | "protests" | null;
+  home: "overview" | "military" | "history" | "campaign" | "protests" | null;
   /** Öppet krisrum (kriskartan) för en kris och resurs. */
   crisisRoom: { id: string; resource: import("@/engine/supply").Resource } | null;
   /** Öppen förhandling. */
@@ -100,6 +103,18 @@ interface GameStore {
 }
 
 const MAX_TICK_REPORT_MSGS = 3;
+let changeSeq = 0;
+
+/** Jämför nyckeltalen med läget före en åtgärd och visa/logga skillnaden. */
+function record(before: Readout, label: string) {
+  const w = useGame.getState().world;
+  if (!w) return;
+  const items = diffReadout(before, readout(w));
+  if (!items.length) return;
+  const id = ++changeSeq;
+  const short = label.split(/[.:;](?=\s|$)/)[0].slice(0, 80);
+  useGame.setState((s) => ({ changes: { id, label: short, items }, changeLog: [{ id, date: w.date, label: short, items }, ...s.changeLog].slice(0, 40) }));
+}
 
 export const useGame = create<GameStore>((set, get) => ({
   screen: "menu", world: null, rev: 0, paused: true, speed: 1, projection: "globe", selected: null, focus: null,
@@ -130,13 +145,13 @@ export const useGame = create<GameStore>((set, get) => ({
       `Welcome to the cabinet room. ${c.name} enters ${w.date.slice(0, 4)} with GDP of about $${Math.round(c.stats.gdp)} bn, ` +
       `stability ${Math.round(c.stats.stability)}/100 and approval ${Math.round(c.stats.approval)}. Time is paused. Ask for a briefing or give your first order.`,
       meta: { speaker: "Chief of Staff", choices: [{ label: "Situation briefing", command: "What is our situation?" }] } });
-    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, recruit: false, tradeView: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
+    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, changes: null, changeLog: [], tradeView: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: countryId, focus: countryId, paused: true, rev: get().rev + 1, unread: 1, mapMode: "political", fly: { id: countryId, n: 1 } });
     void get().saveGame("Autosave", true);
   },
   async loadGame(slot) {
     const w = await storage.load(slot).catch(() => null);
     if (!w) return false;
-    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, recruit: false, tradeView: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
+    set({ crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, changes: null, changeLog: [], tradeView: null, peaceOpen: false, coalitionPick: null, notice: null, home: null, breaking: [], headline: null, dilemmaId: null, armyId: null, moveArmy: null, advisorTab: "chat", world: w, screen: "game", selected: w.playerId, focus: w.playerId, paused: true, rev: get().rev + 1, menuOpen: false, fly: { id: w.playerId, n: 1 } });
     return true;
   },
   async saveGame(name, auto = false) {
@@ -204,24 +219,28 @@ export const useGame = create<GameStore>((set, get) => ({
     const w = get().world;
     if (!w || !text.trim() || get().busy) return;
     set({ busy: true });
+    const before = readout(w);
     try {
       const r = await runDecision(w, text);
+      record(before, text.replace(/^\/confirm\s*/, ""));
       if (r.open === "alliances") set({ advisorTab: r.open });
       else if (r.open === "treasury" || r.open === "budget") set({ treasury: r.open === "budget" ? "budget" : "overview", paused: true });
       else if (r.open === "peace") set({ peaceOpen: true, paused: true });
       else if (r.open === "trade") set({ tradeView: { good: (r.good as import("@/engine/trade").TradeGood | undefined) ?? null, tab: "market" }, paused: true });
-      else if (r.open === "recruit") set({ recruit: true, paused: true });
+      else if (r.open === "recruit") set({ home: "military", paused: true });
     } finally {
       set({ busy: false, rev: get().rev + 1 });
     }
   },
   setMenuOpen: (menuOpen) => set({ menuOpen, paused: menuOpen ? true : get().paused }),
   bump: () => set({ rev: get().rev + 1 }),
-  crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, recruit: false, tradeView: null, peaceOpen: false, peaceTool: "border", coalitionPick: null, notice: null, home: null,
+  crisisPrompt: null, crisisRoom: null, talk: null, treasury: null, changes: null, changeLog: [], tradeView: null, peaceOpen: false, peaceTool: "border", coalitionPick: null, notice: null, home: null,
   perform(actions) {
     const w = get().world;
     if (!w) return { effects: [], errors: ["No game"] };
+    const before = readout(w);
     const r = applyAll(w, actions);
+    record(before, r.effects[0] ?? "");
     set({ rev: get().rev + 1 });
     return r;
   },

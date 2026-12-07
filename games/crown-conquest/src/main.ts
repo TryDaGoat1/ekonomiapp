@@ -1,90 +1,65 @@
-// Entry point: generates the world, then shows the menu and starts or loads campaigns.
+// Crown & Conquest – step 1: the map of Europe in 1450 on its own, without realms.
 
 import "@fontsource/cinzel/600.css";
 import "@fontsource/cinzel/700.css";
 import "@fontsource/alegreya-sans/400.css";
 import "@fontsource/alegreya-sans/500.css";
-import "@fontsource/alegreya-sans/700.css";
 import "./ui/styles.css";
 
-import { Game } from "./game/game";
-import { AUTOSAVE, getPrefs, loadGame, saveGame, updateStats } from "./save/save";
-import { createGame } from "./sim/create";
-import type { GameState } from "./sim/types";
+import { MapView } from "./render/mapView";
+import { MapControls } from "./ui/controls";
+import { MapInput } from "./ui/input";
 import { World } from "./world/world";
-import { installTooltips, modal } from "./ui/dom";
-import { Menu } from "./ui/menu";
 
 const WORLD_SEED = 1450;
-
 const loading = document.getElementById("loading")!;
 const bar = loading.querySelector(".loading-bar > i") as HTMLElement;
-
-let world: World;
-let pristine: { road: Uint8Array; bridge: Uint8Array };
-let game: Game | null = null;
-let menu: Menu | null = null;
 
 function boot(): void {
   bar.style.width = "30%";
   setTimeout(() => {
     const t0 = performance.now();
-    world = new World(WORLD_SEED);
-    pristine = { road: world.road.slice(), bridge: world.bridge.slice() };
+    const world = new World(WORLD_SEED);
     console.info(`World generated in ${Math.round(performance.now() - t0)} ms`);
     bar.style.width = "100%";
-    installTooltips();
-    setTimeout(() => { loading.remove(); showMenu(); }, 60);
+    setTimeout(() => { loading.remove(); start(world); }, 60);
   }, 30);
 }
 
-/** Structures (bridges) alter the world; restore it before starting another campaign. */
-function resetWorld(): void {
-  world.road.set(pristine.road);
-  world.bridge.set(pristine.bridge);
-}
-
-function showMenu(): void {
-  game?.destroy();
-  game = null;
-  document.getElementById("game")?.remove();
-  menu = new Menu({
-    world,
-    newGame: (opt) => {
-      resetWorld();
-      const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
-      const st = createGame(world, { seed, player: opt.player, custom: opt.custom, difficulty: opt.difficulty, campaignName: opt.campaignName });
-      st.tutorial = { step: 0, done: !(opt.tutorial || getPrefs().showTutorialHints) };
-      updateStats((s) => { s.started++; });
-      start(st);
-      saveGame(st, AUTOSAVE);
-    },
-    load: (slot) => {
-      const r = loadGame(slot);
-      if (typeof r === "string") { modal("Cannot load", `<p>${r}</p>`); return; }
-      resetWorld();
-      start(r);
-    },
-  });
-}
-
-function start(st: GameState): void {
-  menu?.close();
-  menu = null;
+function start(world: World): void {
   const root = document.createElement("div");
-  root.id = "game";
-  root.innerHTML = `<canvas id="map" aria-label="Map of Europe"></canvas>`;
+  root.id = "app";
+  root.innerHTML = `<canvas id="map" aria-label="Map of Europe in 1450"></canvas><header class="title"><b>Crown &amp; Conquest</b><span>Europe, 1450</span></header>`;
   document.body.appendChild(root);
-  game = new Game(st, world, root, () => {
-    const k = st.kingdoms[st.player];
-    if (k) updateStats((s) => { s.battlesWon += k.stats.battlesWon; s.battlesLost += k.stats.battlesLost; s.best = [...s.best, { kingdom: k.name, land: k.stats.peakLand }].sort((a, b) => b.land - a.land).slice(0, 10); });
-    showMenu();
-  });
+  const canvas = root.querySelector("canvas")!;
+  const view = new MapView(canvas, world);
+  const controls = new MapControls(view, root);
+  const input = new MapInput(view, canvas, () => undefined);
+
+  const fit = () => {
+    const mobile = window.innerWidth < 700;
+    // keep "whole map" clear of the title and the controls
+    view.cam.inset = mobile ? { top: 44, right: 0, bottom: 112, left: 0 } : { top: 40, right: 64, bottom: 30, left: 0 };
+    view.resize(root.clientWidth, root.clientHeight);
+  };
+  fit();
+  const f = view.cam.fitView();
+  Object.assign(view.cam, { x: f.x, y: f.y, scale: f.scale });
+  new ResizeObserver(() => { fit(); controls.update(); }).observe(root);
+
+  let last = performance.now();
+  const frame = (now: number) => {
+    input.tick(Math.min(50, now - last));
+    last = now;
+    view.work(6);
+    view.render(now);
+    controls.update();
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  // development hook for automated browser checks
+  if (import.meta.env.DEV) Object.defineProperty(window, "cc", { value: { view, world, controls } });
 }
-
-// development hook for automated browser checks
-if (import.meta.env.DEV) Object.defineProperty(window, "cc", { get: () => game });
-
-window.addEventListener("beforeunload", () => { if (game) saveGame(game.st, AUTOSAVE); });
 
 boot();

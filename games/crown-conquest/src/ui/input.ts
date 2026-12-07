@@ -1,369 +1,190 @@
-// Map input for mouse and touch: pan, zoom, selection, orders, structure placement.
+// Map navigation with mouse, keyboard and touch.
+//
+// Mouse:     drag to pan (it glides on when flicked), wheel or trackpad pinch to zoom at the
+//            pointer, double-click to zoom in, Shift + double-click to zoom out.
+// Keyboard:  arrows or WASD pan, + and − zoom, 0 or Home shows the whole map.
+// Touch:     one finger pans and glides, two fingers pinch to zoom, double-tap zooms in,
+//            a two-finger tap zooms out, and double-tap-then-drag zooms with one finger
+//            (drag up to zoom in, down to zoom out).
 
-import type { Hit } from "../render/map";
-import { showBattleReport } from "./reports";
-import { STRUCTS, placeStructure, validatePlacement } from "../sim/construction";
-import { allied } from "../sim/control";
-import { atWar } from "../sim/economy";
-import { moveFleet, nearestWater } from "../sim/naval";
-import type { Formation, StructureType } from "../sim/types";
-import { canSee } from "../sim/vision";
-import type { Game } from "../game/game";
-import { groupOrder, lineOrder, targetOrder, faceOrder } from "../game/orders";
-import { el, esc } from "./dom";
-import { icon } from "../render/icons";
+import type { MapView } from "../render/mapView";
 
-interface Ptr { id: number; x: number; y: number; sx: number; sy: number; button: number; type: string; t: number }
+interface Ptr { x: number; y: number; sx: number; sy: number; t: number; type: string }
 
-export class Input {
-  boxMode = false;
-  ghost: number | null = null;
+export class MapInput {
   private ptrs = new Map<number, Ptr>();
-  private mode: "none" | "pan" | "box" | "line" | "pinch" = "none";
-  private moved = false;
-  private pinch: { d: number; cx: number; cy: number } | null = null;
-  private longTimer = 0;
-  private menu: HTMLElement | null = null;
-  private lastHover = 0;
+  private mode: "none" | "pan" | "pinch" | "dragZoom" = "none";
+  private pinch: { d: number; cx: number; cy: number; t: number; moved: boolean } | null = null;
+  private trail: { t: number; x: number; y: number }[] = [];
+  private lastTap: { t: number; x: number; y: number } | null = null;
+  private dragZoom: { y: number; ax: number; ay: number } | null = null;
+  private keys = new Set<string>();
 
-  constructor(readonly g: Game, readonly canvas: HTMLCanvasElement) {
-    canvas.addEventListener("pointerdown", this.down);
-    canvas.addEventListener("pointermove", this.move);
-    canvas.addEventListener("pointerup", this.up);
-    canvas.addEventListener("pointercancel", this.cancel);
-    canvas.addEventListener("wheel", this.wheel, { passive: false });
-    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-    // Keep two-finger gestures for the map: without this, mobile browsers (and the app's
-    // embedded view) may take the pinch for page zoom and cancel our pointers.
+  constructor(readonly view: MapView, readonly el: HTMLElement, readonly onChange: () => void) {
+    el.addEventListener("pointerdown", this.down);
+    el.addEventListener("pointermove", this.move);
+    el.addEventListener("pointerup", this.up);
+    el.addEventListener("pointercancel", this.cancel);
+    el.addEventListener("wheel", this.wheel, { passive: false });
+    el.addEventListener("dblclick", this.dbl);
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    // keep two-finger gestures for the map, not for page zoom
     const stop = (e: Event) => { if (e.cancelable) e.preventDefault(); };
-    canvas.addEventListener("touchstart", (e) => { if (e.touches.length > 1) stop(e); }, { passive: false });
-    canvas.addEventListener("touchmove", stop, { passive: false });
-    for (const t of ["gesturestart", "gesturechange", "gestureend"]) canvas.addEventListener(t, stop, { passive: false });
+    el.addEventListener("touchstart", (e) => { if ((e as TouchEvent).touches.length > 1) stop(e); }, { passive: false });
+    el.addEventListener("touchmove", stop, { passive: false });
+    for (const t of ["gesturestart", "gesturechange", "gestureend"]) el.addEventListener(t, stop, { passive: false });
+    window.addEventListener("keydown", this.keyDown);
+    window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener("blur", () => this.keys.clear());
   }
 
-  destroy(): void { this.closeMenu(); }
+  private get cam() { return this.view.cam; }
+  private changed(): void { this.view.dirty = true; this.onChange(); }
 
-  private local(e: PointerEvent | WheelEvent): [number, number] {
-    const r = this.canvas.getBoundingClientRect();
+  private local(e: { clientX: number; clientY: number }): [number, number] {
+    const r = this.el.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   }
 
   private down = (e: PointerEvent): void => {
-    this.closeMenu();
     const [x, y] = this.local(e);
-    this.canvas.setPointerCapture(e.pointerId);
-    this.ptrs.set(e.pointerId, { id: e.pointerId, x, y, sx: x, sy: y, button: e.button, type: e.pointerType, t: performance.now() });
-    this.moved = false;
+    this.el.setPointerCapture(e.pointerId);
+    this.ptrs.set(e.pointerId, { x, y, sx: x, sy: y, t: performance.now(), type: e.pointerType });
+    this.cam.stop();
     if (this.ptrs.size === 2) {
       const [a, b] = [...this.ptrs.values()];
       this.mode = "pinch";
-      this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
-      clearTimeout(this.longTimer);
+      this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, t: performance.now(), moved: false };
+      this.lastTap = null;
       return;
     }
-    this.mode = "none";
-    if (e.pointerType === "touch") {
-      this.longTimer = window.setTimeout(() => { if (!this.moved && this.ptrs.size === 1) { this.mode = "none"; this.ptrs.clear(); this.openMenu(x, y); } }, 520);
+    if (this.ptrs.size > 2) return;
+    // second tap of a double-tap: hold and drag to zoom with one finger
+    const now = performance.now();
+    if (e.pointerType === "touch" && this.lastTap && now - this.lastTap.t < 300 && Math.hypot(x - this.lastTap.x, y - this.lastTap.y) < 30) {
+      this.mode = "dragZoom";
+      this.dragZoom = { y, ax: x, ay: y };
+      return;
     }
+    this.mode = "pan";
+    this.trail = [{ t: now, x, y }];
   };
 
   private move = (e: PointerEvent): void => {
-    const [x, y] = this.local(e);
     const p = this.ptrs.get(e.pointerId);
-    const g = this.g;
-    if (!p) { this.hover(x, y); return; }
+    if (!p) return;
+    const [x, y] = this.local(e);
     const dx = x - p.x, dy = y - p.y;
     p.x = x; p.y = y;
-    if (this.mode === "pinch" && this.ptrs.size === 2 && this.pinch) {
+    if (this.mode === "pinch" && this.pinch && this.ptrs.size >= 2) {
       const [a, b] = [...this.ptrs.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
-      g.map.cam.stopAnim();
-      g.map.cam.pan(cx - this.pinch.cx, cy - this.pinch.cy);
-      if (this.pinch.d > 0) g.map.cam.zoomAt(cx, cy, d / this.pinch.d);
-      this.pinch = { d, cx, cy };
-      g.map.dirty = true;
+      this.cam.pan(cx - this.pinch.cx, cy - this.pinch.cy);
+      if (this.pinch.d > 0) this.cam.zoomAt(cx, cy, d / this.pinch.d);
+      if (Math.abs(d - this.pinch.d) > 1 || Math.hypot(cx - this.pinch.cx, cy - this.pinch.cy) > 1) this.pinch.moved = true;
+      this.pinch = { ...this.pinch, d, cx, cy };
+      this.changed();
       return;
     }
-    if (!this.moved && Math.hypot(x - p.sx, y - p.sy) > (p.type === "touch" ? 9 : 4)) {
-      this.moved = true;
-      clearTimeout(this.longTimer);
-      if (p.button === 2) this.mode = g.selectedFormations().length ? "line" : "pan";
-      else if (p.button === 0 && (e.shiftKey || e.ctrlKey || e.metaKey || this.boxMode)) this.mode = "box";
-      else this.mode = "pan";
-      if (this.mode === "pan") this.canvas.classList.add("grab");
+    if (this.mode === "dragZoom" && this.dragZoom) {
+      this.cam.zoomAt(this.dragZoom.ax, this.dragZoom.ay, Math.exp(-(y - this.dragZoom.y) * 0.01));
+      this.dragZoom.y = y;
+      this.changed();
+      return;
     }
-    if (this.mode === "pan") { g.map.cam.stopAnim(); g.map.cam.pan(dx, dy); g.map.dirty = true; }
-    else if (this.mode === "box") { g.view.box = [p.sx, p.sy, x, y]; g.map.dirty = true; }
-    else if (this.mode === "line") {
-      const [ax, ay] = g.map.cam.toWorld(p.sx, p.sy), [bx, by] = g.map.cam.toWorld(x, y);
-      g.view.line = { x0: ax, y0: ay, x1: bx, y1: by };
-      g.map.dirty = true;
+    if (this.mode === "pan") {
+      if (Math.hypot(x - p.sx, y - p.sy) > 3) this.el.classList.add("grabbing");
+      this.cam.pan(dx, dy);
+      const now = performance.now();
+      this.trail.push({ t: now, x, y });
+      while (this.trail.length > 2 && now - this.trail[0].t > 90) this.trail.shift();
+      this.changed();
     }
   };
 
   private up = (e: PointerEvent): void => {
-    const [x, y] = this.local(e);
     const p = this.ptrs.get(e.pointerId);
     this.ptrs.delete(e.pointerId);
-    clearTimeout(this.longTimer);
-    this.canvas.classList.remove("grab");
-    const g = this.g;
+    this.el.classList.remove("grabbing");
     if (!p) return;
+    const now = performance.now();
     if (this.mode === "pinch") {
-      if (this.ptrs.size === 0) this.mode = "none";
-      else { this.mode = "pan"; this.moved = true; this.pinch = null; }
+      // a quick two-finger tap that did not move zooms out
+      if (this.pinch && !this.pinch.moved && now - this.pinch.t < 250 && this.ptrs.size === 1) {
+        this.cam.flyZoomAt(this.pinch.cx, this.pinch.cy, 0.5);
+        this.pinch = { ...this.pinch, moved: true };
+        this.changed();
+      }
+      if (this.ptrs.size === 1) {
+        // continue as a pan with the finger that is still down
+        const rest = [...this.ptrs.values()][0];
+        this.mode = "pan"; this.trail = [{ t: now, x: rest.x, y: rest.y }];
+      } else if (this.ptrs.size === 0) { this.mode = "none"; this.pinch = null; }
       return;
     }
-    if (this.mode === "box" && g.view.box) {
-      const [a, b, c, d] = g.view.box;
-      g.select(g.map.boxSelect(g.st, a, b, c, d), e.shiftKey);
-      g.view.box = null;
-    } else if (this.mode === "line" && g.view.line) {
-      const l = g.view.line;
-      g.view.line = null;
-      const r = lineOrder(g.st, g.world, g.selectedFormations(), l.x0, l.y0, l.x1, l.y1, "move");
-      if (r) g.note(r, 2);
-      g.armed = null;
-    } else if (!this.moved) {
-      if (p.button === 2) this.rightClick(x, y);
-      else if (p.type === "touch") this.tap(x, y);
-      else this.leftClick(x, y, e.shiftKey || e.ctrlKey || e.metaKey);
+    if (this.mode === "dragZoom") {
+      const moved = this.dragZoom && Math.abs(this.dragZoom.y - this.dragZoom.ay) > 8;
+      if (!moved) this.cam.flyZoomAt(p.sx, p.sy, 2); // plain double-tap
+      this.mode = "none"; this.dragZoom = null; this.lastTap = null;
+      this.changed();
+      return;
+    }
+    if (this.mode === "pan") {
+      const tap = Math.hypot(p.x - p.sx, p.y - p.sy) < 8 && now - p.t < 300;
+      if (tap) this.lastTap = p.type === "touch" ? { t: now, x: p.x, y: p.y } : null;
+      else {
+        const a = this.trail[0], b = this.trail[this.trail.length - 1];
+        if (b && a && b.t - a.t > 8 && now - b.t < 60) this.cam.startGlide((b.x - a.x) / (b.t - a.t), (b.y - a.y) / (b.t - a.t));
+      }
     }
     this.mode = "none";
-    g.map.dirty = true;
-    g.ui.contextDirty = true;
-    g.ui.tick();
+    this.changed();
   };
 
   private cancel = (e: PointerEvent): void => {
     this.ptrs.delete(e.pointerId);
-    clearTimeout(this.longTimer);
-    this.mode = "none";
-    this.g.view.box = null; this.g.view.line = null;
+    this.el.classList.remove("grabbing");
+    if (!this.ptrs.size) { this.mode = "none"; this.pinch = null; this.dragZoom = null; }
   };
 
+  private dbl = (e: MouseEvent): void => {
+    if ((e as PointerEvent).pointerType === "touch") return; // touch double-tap is handled above
+    const [x, y] = this.local(e);
+    this.cam.flyZoomAt(x, y, e.shiftKey ? 0.5 : 2);
+    this.changed();
+  };
+
+  /** Mouse wheels zoom in steps of about 1.25×; trackpads and pinch (ctrl + wheel) zoom smoothly. */
   private wheel = (e: WheelEvent): void => {
     e.preventDefault();
     const [x, y] = this.local(e);
-    const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0018));
-    this.g.map.cam.stopAnim();
-    this.g.map.cam.zoomAt(x, y, f);
-    this.g.map.dirty = true;
+    let dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    if (e.ctrlKey) dy *= 4; // pinch on a trackpad arrives as small ctrl + wheel deltas
+    this.cam.stop();
+    this.cam.zoomAt(x, y, Math.exp(-dy * 0.0022));
+    this.changed();
   };
 
-  private hover(x: number, y: number): void {
-    const g = this.g;
-    if (g.armed?.kind === "build") { this.updatePlacement(x, y); return; }
-    const now = performance.now();
-    if (now - this.lastHover < 60) return;
-    this.lastHover = now;
-    const h = g.map.hitTest(g.st, x, y, g.view.revealAll);
-    const hv = h && (h.kind === "formation" || h.kind === "settlement" || h.kind === "fleet") ? { kind: h.kind, id: h.id } : null;
-    if (JSON.stringify(hv) !== JSON.stringify(g.view.hover)) { g.view.hover = hv; g.map.dirty = true; }
-    this.canvas.style.cursor = g.armed ? "crosshair" : hv ? "pointer" : "";
-  }
-
-  // ------------------------------------------------------------ clicks
-  private leftClick(x: number, y: number, add: boolean): void {
-    const g = this.g;
-    if (g.armed) { this.useArmed(x, y); return; }
-    const h = g.map.hitTest(g.st, x, y, g.view.revealAll);
-    this.ghost = null;
-    if (!h) { if (!add) { g.select([]); g.view.settlement = null; g.view.fleet = null; } return; }
-    this.selectHit(h, add, x, y);
-  }
-
-  private selectHit(h: Hit, add: boolean, sx: number, sy: number): void {
-    const g = this.g;
-    if (h.kind === "formation") {
-      const f = g.st.formations.find((q) => q.id === h.id);
-      if (!f) return;
-      // clicking a stack of own formations far out selects the whole stack
-      const stack = g.map.clusterAt(sx, sy).filter((id) => g.st.formations.find((q) => q.id === id)?.owner === g.st.player);
-      if (f.owner === g.st.player) g.select(stack.length > 1 && !add ? stack : [f.id], add);
-      else { g.select([f.id]); }
-    } else if (h.kind === "settlement") { g.select([]); g.view.settlement = h.id; }
-    else if (h.kind === "fleet") { g.select([]); g.view.fleet = h.id; }
-    else if (h.kind === "ghost") { g.select([]); g.view.settlement = null; this.ghost = h.id; }
-    else if (h.kind === "battle") showBattleReport(g, h.id);
-  }
-
-  /** Context-sensitive order: attack, siege, garrison, follow, move. */
-  private rightClick(x: number, y: number): void {
-    const g = this.g;
-    if (g.armed) { g.armed = null; g.view.placement = null; return; }
-    const [wx, wy] = g.map.cam.toWorld(x, y);
-    const fl = g.view.fleet != null ? g.st.fleets.find((f) => f.id === g.view.fleet && f.owner === g.st.player) : undefined;
-    if (fl) {
-      const h = g.map.hitTest(g.st, x, y, g.view.revealAll);
-      if (h?.kind === "settlement" && atWar(g.st, g.st.player, g.st.settlements[h.id].controller) && g.st.settlements[h.id].port) { this.blockade(fl, h.id); return; }
-      const [tx, ty] = nearestWater(g.world, wx, wy);
-      const e = moveFleet(g.world, fl, tx, ty);
-      fl.order = "move"; fl.target = null;
-      if (e) g.note(e, 2);
-      return;
-    }
-    const fs = g.selectedFormations();
-    if (!fs.length) return;
-    const h = g.map.hitTest(g.st, x, y, g.view.revealAll);
-    this.smartOrder(fs, h, wx, wy);
-  }
-
-  private smartOrder(fs: Formation[], h: Hit | null, wx: number, wy: number): void {
-    const g = this.g, st = g.st;
-    let msg: string | null = null;
-    if (h?.kind === "formation") {
-      const t = st.formations.find((f) => f.id === h.id);
-      if (t && t.owner !== st.player && atWar(st, st.player, t.owner)) { targetOrder(fs, "attack", t); return; }
-      if (t && t.owner === st.player && !fs.includes(t)) { targetOrder(fs, "follow", t); g.note(`Following ${t.name}.`); return; }
-    }
-    if (h?.kind === "ghost") { msg = groupOrder(st, g.world, fs, wx, wy, "move"); if (msg) g.note(msg, 2); return; }
-    if (h?.kind === "settlement") {
-      const s = st.settlements[h.id];
-      if (atWar(st, st.player, s.controller)) { msg = groupOrder(st, g.world, fs, s.x, s.y, "siege", s.id); if (!msg) g.note(`Marching to besiege ${s.name}.`); }
-      else if (s.controller === st.player || allied(st, st.player, s.controller)) { msg = groupOrder(st, g.world, fs, s.x, s.y, s.controller === st.player ? "garrison" : "move", s.id); }
-      else msg = groupOrder(st, g.world, fs, wx, wy, "move");
-      if (msg) g.note(msg, 2);
-      return;
-    }
-    msg = groupOrder(st, g.world, fs, wx, wy, "move");
-    if (msg) g.note(msg, 2);
-  }
-
-  private tap(x: number, y: number): void {
-    const g = this.g;
-    if (g.armed) { this.useArmed(x, y); return; }
-    const h = g.map.hitTest(g.st, x, y, g.view.revealAll);
-    const fs = g.selectedFormations();
-    const fl = g.view.fleet != null ? g.st.fleets.find((f) => f.id === g.view.fleet && f.owner === g.st.player) : undefined;
-    // with own troops selected, a tap elsewhere offers orders instead of deselecting
-    if ((fs.length || fl) && !(h?.kind === "formation" && g.st.formations.find((f) => f.id === h.id)?.owner === g.st.player)) { this.openMenu(x, y); return; }
-    this.ghost = null;
-    if (!h) { g.select([]); g.view.settlement = null; g.view.fleet = null; return; }
-    this.selectHit(h, fs.length > 0 && h.kind === "formation", x, y);
-  }
-
-  private useArmed(x: number, y: number): void {
-    const g = this.g, st = g.st, a = g.armed!;
-    const [wx, wy] = g.map.cam.toWorld(x, y);
-    const fs = g.selectedFormations();
-    const h = g.map.hitTest(st, x, y, g.view.revealAll);
-    if (a.kind === "patrol") { a.pts.push([wx, wy]); g.ui.contextDirty = true; return; }
-    if (a.kind === "build") { this.placeClick(wx, wy); return; }
-    const target = h?.kind === "formation" ? st.formations.find((f) => f.id === h.id) : undefined;
-    let msg: string | null = null;
-    switch (a.type) {
-      case "move": case "defend": msg = groupOrder(st, g.world, fs, wx, wy, a.type); break;
-      case "attack": case "charge": case "pursue":
-        if (target && target.owner !== st.player && (canSee(st.player, target) || g.view.revealAll)) targetOrder(fs, a.type, target);
-        else { g.note("Choose a visible enemy formation.", 2); return; }
-        break;
-      case "follow": case "guard": case "escort":
-        if (target && target.owner === st.player) targetOrder(fs, a.type, target);
-        else { g.note("Choose one of your own formations.", 2); return; }
-        break;
-      case "siege": case "garrison": {
-        if (h?.kind !== "settlement") { g.note("Choose a settlement.", 2); return; }
-        const s = st.settlements[h.id];
-        if (a.type === "siege" && !atWar(st, st.player, s.controller)) { g.note("You can only besiege settlements of realms you are at war with.", 2); return; }
-        if (a.type === "garrison" && s.controller !== st.player) { g.note("You can only garrison your own settlements.", 2); return; }
-        msg = groupOrder(st, g.world, fs, s.x, s.y, a.type, s.id);
-        break;
-      }
-      case "face": faceOrder(fs, 0); for (const f of fs) { const ang = Math.atan2(wy - f.y, wx - f.x); f.facing = ang; f.order.facing = ang; } break;
-      case "fleetMove": case "blockade": {
-        const fl = st.fleets.find((f) => f.id === g.view.fleet);
-        if (!fl) break;
-        if (a.type === "blockade") {
-          if (h?.kind !== "settlement" || !st.settlements[h.id].port) { g.note("Choose an enemy port.", 2); return; }
-          this.blockade(fl, h.id);
-        } else { const [tx, ty] = nearestWater(g.world, wx, wy); msg = moveFleet(g.world, fl, tx, ty); fl.order = "move"; }
-        break;
-      }
-      default: break;
-    }
-    if (msg) g.note(msg, 2);
-    g.armed = null;
-  }
-
-  private blockade(fl: import("../sim/types").Fleet, sid: number): void {
-    const g = this.g;
-    const s = g.st.settlements[sid];
-    const [tx, ty] = nearestWater(g.world, s.x, s.y);
-    const e = moveFleet(g.world, fl, tx, ty);
-    if (e) { g.note(e, 2); return; }
-    fl.order = "blockade"; fl.target = sid;
-    g.note(`${fl.name} sails to blockade ${s.name}.`);
-  }
-
-  // ------------------------------------------------------------ construction placement
-  private updatePlacement(x: number, y: number): void {
-    const g = this.g, a = g.armed;
-    if (a?.kind !== "build") return;
-    const [wx, wy] = g.map.cam.toWorld(x, y);
-    const type = a.type as StructureType;
-    const line = STRUCTS[type].line;
-    const x0 = line && a.x != null ? a.x : wx, y0 = line && a.y != null ? a.y : wy;
-    const errs = validatePlacement(g.st, g.world, g.me, type, x0, y0, wx, wy);
-    g.view.placement = { type, x: x0, y: y0, x2: wx, y2: wy, ok: errs.length === 0 };
-    g.map.dirty = true;
-  }
-
-  private placeClick(wx: number, wy: number): void {
-    const g = this.g, a = g.armed;
-    if (a?.kind !== "build") return;
-    const type = a.type as StructureType;
-    if (STRUCTS[type].line && a.x == null) { a.x = wx; a.y = wy; g.note("Now click where the line should end."); return; }
-    const x0 = STRUCTS[type].line ? a.x! : wx, y0 = STRUCTS[type].line ? a.y! : wy;
-    const r = placeStructure(g.st, g.world, g.me, type, x0, y0, wx, wy);
-    if (Array.isArray(r)) { g.note(r.join(" "), 2); if (STRUCTS[type].line) { a.x = undefined; a.y = undefined; } return; }
-    g.note(`${STRUCTS[type].name} placed. Builders are on their way.`);
-    if (STRUCTS[type].line) { a.x = wx; a.y = wy; } // chain wall sections
-    else { g.armed = null; g.view.placement = null; }
-  }
-
-  // ------------------------------------------------------------ touch order menu
-  private openMenu(x: number, y: number): void {
-    const g = this.g, st = g.st;
-    this.closeMenu();
-    const [wx, wy] = g.map.cam.toWorld(x, y);
-    const h = g.map.hitTest(st, x, y, g.view.revealAll);
-    const fs = g.selectedFormations();
-    const fl = g.view.fleet != null ? st.fleets.find((f) => f.id === g.view.fleet && f.owner === st.player) : undefined;
-    const items: { label: string; ico: string; fn: () => void }[] = [];
-    const target = h?.kind === "formation" ? st.formations.find((f) => f.id === h.id) : undefined;
-    const sett = h?.kind === "settlement" ? st.settlements[h.id] : undefined;
-    if (fs.length) {
-      if (target && target.owner !== st.player && atWar(st, st.player, target.owner)) {
-        items.push({ label: `Attack ${esc(target.name)}`, ico: "sword", fn: () => targetOrder(fs, "attack", target) });
-        items.push({ label: "Charge", ico: "charge", fn: () => targetOrder(fs, "charge", target) });
-      }
-      if (sett && atWar(st, st.player, sett.controller)) items.push({ label: `Besiege ${esc(sett.name)}`, ico: "castle", fn: () => { const m = groupOrder(st, g.world, fs, sett.x, sett.y, "siege", sett.id); if (m) g.note(m, 2); } });
-      if (sett && sett.controller === st.player) items.push({ label: `Garrison ${esc(sett.name)}`, ico: "tower", fn: () => { const m = groupOrder(st, g.world, fs, sett.x, sett.y, "garrison", sett.id); if (m) g.note(m, 2); } });
-      items.push({ label: "Move here", ico: "move", fn: () => { const m = groupOrder(st, g.world, fs, wx, wy, "move"); if (m) g.note(m, 2); } });
-      items.push({ label: "Defend here", ico: "shield", fn: () => { const m = groupOrder(st, g.world, fs, wx, wy, "defend"); if (m) g.note(m, 2); } });
-      items.push({ label: "Face this way", ico: "up", fn: () => { for (const f of fs) { const ang = Math.atan2(wy - f.y, wx - f.x); f.facing = ang; f.order.facing = ang; } } });
-    }
-    if (fl) items.push({ label: "Sail here", ico: "ship", fn: () => { const [tx, ty] = nearestWater(g.world, wx, wy); const e = moveFleet(g.world, fl, tx, ty); fl.order = "move"; if (e) g.note(e, 2); } });
-    if (h) items.push({ label: "Inspect", ico: "info", fn: () => this.selectHit(h, false, x, y) });
-    items.push({ label: "Deselect", ico: "close", fn: () => { g.select([]); g.view.fleet = null; g.view.settlement = null; } });
-    const m = el("div", "ctxmenu parch");
-    m.innerHTML = `<div class="h">${fs.length ? `${fs.length} formation${fs.length > 1 ? "s" : ""}` : fl ? esc(fl.name) : "Map"}</div>` + items.map((it, i) => `<button data-i="${i}">${icon(it.ico, 16)} ${it.label}</button>`).join("");
-    const r = this.canvas.getBoundingClientRect();
-    document.body.appendChild(m);
-    const mw = m.offsetWidth, mh = m.offsetHeight;
-    m.style.left = `${Math.min(r.left + x, innerWidth - mw - 6)}px`;
-    m.style.top = `${Math.max(6, Math.min(r.top + y, innerHeight - mh - 66))}px`;
-    m.querySelectorAll<HTMLButtonElement>("button").forEach((b) => { b.onclick = () => { items[Number(b.dataset.i)].fn(); this.closeMenu(); g.map.dirty = true; g.ui.contextDirty = true; g.ui.tick(); }; });
-    this.menu = m;
-    setTimeout(() => document.addEventListener("pointerdown", this.outside, { once: true }), 0);
-  }
-
-  private outside = (e: PointerEvent): void => {
-    if (this.menu && !this.menu.contains(e.target as Node)) this.closeMenu();
-    else if (this.menu) document.addEventListener("pointerdown", this.outside, { once: true });
+  private keyDown = (e: KeyboardEvent): void => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+    const k = e.key.toLowerCase();
+    const c = this.cam;
+    if (k === "+" || k === "=") { c.flyZoomAt(c.w / 2, c.h / 2, 2); this.changed(); return; }
+    if (k === "-" || k === "_") { c.flyZoomAt(c.w / 2, c.h / 2, 0.5); this.changed(); return; }
+    if (k === "0" || k === "home") { const f = c.fitView(); c.flyTo(f.x, f.y, f.scale, 450); this.changed(); return; }
+    if (["arrowleft", "arrowright", "arrowup", "arrowdown", "w", "a", "s", "d"].includes(k)) { this.keys.add(k); e.preventDefault(); }
   };
 
-  private closeMenu(): void { this.menu?.remove(); this.menu = null; }
+  /** Called every frame: smooth panning while arrow keys are held. */
+  tick(dtMs: number): void {
+    if (!this.keys.size) return;
+    const v = 0.9 * dtMs; // px per frame
+    let dx = 0, dy = 0;
+    if (this.keys.has("arrowleft") || this.keys.has("a")) dx += v;
+    if (this.keys.has("arrowright") || this.keys.has("d")) dx -= v;
+    if (this.keys.has("arrowup") || this.keys.has("w")) dy += v;
+    if (this.keys.has("arrowdown") || this.keys.has("s")) dy -= v;
+    if (dx || dy) { this.cam.stop(); this.cam.pan(dx, dy); this.changed(); }
+  }
 }
-

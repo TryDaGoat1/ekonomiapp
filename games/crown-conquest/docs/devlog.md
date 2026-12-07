@@ -1,5 +1,28 @@
 # Dev log
 
+## 2026-12-07 – restart in small steps: step 1, the map
+
+**Why:** the game had grown through a few very large requests and became hard to follow.
+We are rebuilding it one small, agreed step at a time.
+
+**Decisions**
+- The whole earlier version moved to `prototype/` (src, tests, features list), untouched and
+  excluded from the build and typecheck. It is reused by copying pieces into `src/` when a step needs them.
+- Copied as they were: `core/rng`, `data/geography`, `data/kingdoms` (the world generator still uses
+  it for towns and roads), `world/world`, `world/path`, and the terrain tile renderer and worker.
+- New: `render/camera.ts` (zoom limits, named levels, animated flights, glide), `render/mapView.ts`
+  (table, frame, terrain), `ui/input.ts` (mouse, keys, touch), `ui/controls.ts` (zoom bar,
+  overview map, scale bar).
+- Zoom-out limit: the whole map fits in the free area with an 8% margin, so the frame and the
+  table are always visible fully zoomed out. Pan limit: the screen centre stays on the map.
+
+**Fixed**
+- Faint tile seams in the terrain: each tile's low-resolution base was upscaled with smoothing that
+  clamped at the tile edge. The base is now painted with one extra sample on each side and cropped,
+  so neighbouring tiles blend identically.
+- Phone layout: the vertical zoom bar covered the map, so on phones it is a row at the bottom.
+
+
 ## 2026-12-06 – first playable version
 
 **Architecture decisions**

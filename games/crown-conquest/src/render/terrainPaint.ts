@@ -134,12 +134,15 @@ export class TerrainPainter {
     const c = makeCanvas(TILE, TILE);
     const ctx = c.getContext("2d") as Canvas2D;
     // base colour: render at reduced resolution when zoomed far out, upscale smoothly
+    // (far out a sample is 4–8 km, about the overview's 5 km cells; closer in, the base is smooth anyway)
     const res = scale < 1 ? 64 : scale < 8 ? 128 : 256;
-    const img = new ImageData(res, res);
+    // one extra sample on every side, so smoothing across the tile edge matches the neighbour (no seams)
+    const pad = res === TILE ? 0 : 1, R = res + pad * 2;
+    const img = new ImageData(R, R);
     const detail = Math.min(1, Math.log2(scale + 1) / 7);
-    for (let py = 0; py < res; py++)
-      for (let px = 0; px < res; px++) {
-        const x = x0 + ((px + 0.5) / res) * km, y = y0 + ((py + 0.5) / res) * km;
+    for (let py = 0; py < R; py++)
+      for (let px = 0; px < R; px++) {
+        const x = x0 + ((px - pad + 0.5) / res) * km, y = y0 + ((py - pad + 0.5) / res) * km;
         let [r, g, b] = this.colorAt(x, y, detail);
         if (scale >= 24) {
           const t = this.terrainJ(x, y);
@@ -155,15 +158,15 @@ export class TerrainPainter {
             r += n; g += n; b += n * 0.5;
           }
         }
-        const o = (py * res + px) * 4;
+        const o = (py * R + px) * 4;
         img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b; img.data[o + 3] = 255;
       }
-    if (res === TILE) ctx.putImageData(img, 0, 0);
+    if (!pad) ctx.putImageData(img, 0, 0);
     else {
-      const tmp = makeCanvas(res, res);
+      const tmp = makeCanvas(R, R);
       (tmp.getContext("2d") as Canvas2D).putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(tmp, 0, 0, TILE, TILE);
+      ctx.drawImage(tmp, pad, pad, res, res, 0, 0, TILE, TILE);
     }
     const toPx = (x: number, y: number): [number, number] => [(x - x0) * scale, (y - y0) * scale];
     const inBox = (b: [number, number, number, number], m: number) => !(b[2] < x0 - m || b[0] > x0 + km + m || b[3] < y0 - m || b[1] > y0 + km + m);

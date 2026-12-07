@@ -8,13 +8,16 @@ It runs in the browser on desktop and mobile. All graphics are SVG or drawn proc
 > The game has its own `package.json`, lockfile and `tsconfig.json`. The root `tsconfig.json` and ESLint config exclude `games/`, so it does not affect the finance app's typecheck, lint or build.
 > Dependencies: Vite, TypeScript and Vitest (dev), plus `@fontsource/cinzel` and `@fontsource/alegreya-sans`. The fonts are self-hosted, so there are no external requests.
 
+> **Status (2026-12-07):** rebuilding step by step. Step 1 is the map alone (see `docs/features.md`).
+> The earlier full prototype is kept in `prototype/` for reuse; the architecture table below describes that prototype.
+
 ## Commands
 
 ```bash
 cd games/crown-conquest
 pnpm install
 pnpm dev         # development server (http://localhost:5173)
-pnpm test        # simulation tests (Vitest, about 1–2 min)
+pnpm test        # unit tests (Vitest, a few seconds)
 pnpm typecheck
 pnpm build       # static build in dist/, can be hosted anywhere
 ```

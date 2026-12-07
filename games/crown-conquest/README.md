@@ -8,16 +8,13 @@ It runs in the browser on desktop and mobile. All graphics are SVG or drawn proc
 > The game has its own `package.json`, lockfile and `tsconfig.json`. The root `tsconfig.json` and ESLint config exclude `games/`, so it does not affect the finance app's typecheck, lint or build.
 > Dependencies: Vite, TypeScript and Vitest (dev), plus `@fontsource/cinzel` and `@fontsource/alegreya-sans`. The fonts are self-hosted, so there are no external requests.
 
-> **Status (2026-12-07):** rebuilding step by step. Step 1 is the map alone (see `docs/features.md`).
-> The earlier full prototype is kept in `prototype/` for reuse; the architecture table below describes that prototype.
-
 ## Commands
 
 ```bash
 cd games/crown-conquest
 pnpm install
 pnpm dev         # development server (http://localhost:5173)
-pnpm test        # unit tests (Vitest, a few seconds)
+pnpm test        # simulation tests (Vitest, about 1–2 min)
 pnpm typecheck
 pnpm build       # static build in dist/, can be hosted anywhere
 ```
@@ -29,7 +26,7 @@ pnpm build       # static build in dist/, can be hosted anywhere
 | `src/core` | calendar, seeded RNG, number formatting | – |
 | `src/data` | static data: geography, kingdoms, units, goods, technologies, names | core |
 | `src/world` | deterministic world generation (5 km cells, terrain, rivers, regions, settlements, roads) and A* pathfinding | core, data |
-| `src/sim` | the whole simulation: economy, population, production, military, battles, sieges, naval, AI, diplomacy, events, vision, weather. Pure functions over `GameState`, with no DOM | core, data, world |
+| `src/sim` | the whole simulation: economy, population, production, military, battles, town walls and breaches, sieges, naval, AI, diplomacy, events, vision, weather. Pure functions over `GameState`, with no DOM | core, data, world |
 | `src/render` | canvas map (camera, terrain tiles, overlays, fog, formations, soldiers), SVG icons and heraldry | sim types |
 | `src/ui` | DOM interface: top bar, sections, context panel, input, menus, tutorial, reports | everything above |
 | `src/game` | the `Game` class: fixed-step game loop, speed control, autosave, bridging sim and UI | everything |

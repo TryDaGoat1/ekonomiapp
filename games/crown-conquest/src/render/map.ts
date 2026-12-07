@@ -16,6 +16,8 @@ import { Camera } from "./camera";
 import { flagImage } from "./flags";
 import { iconPath } from "./icons";
 import { TILE, TerrainRenderer } from "./terrain";
+import { SoldierLayer } from "./soldiers";
+import { barrageSize } from "../sim/battle";
 
 export type MapMode = "political" | "terrain" | "resources" | "population" | "trade" | "intelligence" | "supply" | "control";
 export const MAP_MODES: { id: MapMode; name: string; key: string }[] = [
@@ -38,6 +40,11 @@ export interface ViewState {
   line: { x0: number; y0: number; x1: number; y1: number } | null; // world km, facing/line drag
   placement: { type: string; x: number; y: number; x2: number; y2: number; ok: boolean } | null;
   revealAll: boolean;
+  /** Game time in fractional minutes, and whether the clock is running (soldiers walk only then). */
+  time?: number;
+  live?: boolean;
+  /** Area fire being aimed: the red circle or line under the pointer. */
+  aim?: { x: number; y: number; shape: "circle" | "line"; ids: number[] } | null;
 }
 
 export type Hit = { kind: "formation"; id: number } | { kind: "settlement"; id: number } | { kind: "fleet"; id: number } | { kind: "ghost"; id: number } | { kind: "battle"; id: number };
@@ -45,6 +52,12 @@ export type Hit = { kind: "formation"; id: number } | { kind: "settlement"; id: 
 interface Marker { kind: "formation" | "ghost"; ids: number[]; owner: string; x: number; y: number; men: number; role: string; sx: number; sy: number; age: number; routing: boolean }
 
 /** People living inside the town itself (the rest of the region's population is rural). */
+
+const distSeg = (x: number, y: number, w: { x: number; y: number; x2: number; y2: number }): number => {
+  const dx = w.x2 - w.x, dy = w.y2 - w.y, l2 = dx * dx + dy * dy || 1e-12;
+  const u = Math.max(0, Math.min(1, ((x - w.x) * dx + (y - w.y) * dy) / l2));
+  return Math.hypot(w.x + u * dx - x, w.y + u * dy - y);
+};
 
 const hexRgb = (h: string): [number, number, number] => {
   const n = parseInt(h.slice(1), 16);
@@ -66,6 +79,7 @@ export class MapView {
   private fogAt = -2;
   private markers: Marker[] = [];
   private flagCache = new Map<string, HTMLImageElement>();
+  readonly soldiers = new SoldierLayer();
   dirty = true;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly world: World) {
@@ -302,11 +316,14 @@ export class MapView {
     this.drawSettlements(st, v);
     this.drawSupplyLinks(st);
     this.drawFleets(st, v);
+    this.soldiers.drawBodies(ctx, cam, v.time ?? st.minute);
+    this.drawBarrages(st, v);
     this.drawFormations(st, v);
+    this.soldiers.drawShots(ctx, cam, now);
     this.drawBattles(st);
     this.drawPreviews(v);
     if (framed) { ctx.restore(); this.drawFrame(mx0, my0, mx1, my1); }
-    this.dirty = false;
+    this.dirty = animating; // a camera flight keeps drawing until it lands
   }
 
   /** Brass frame around the map when it is zoomed out far enough to see an edge. */
@@ -501,10 +518,37 @@ export class MapView {
       const k = st.kingdoms[b.owner];
       if (def.line) {
         ctx.strokeStyle = b.type === "stoneWall" ? "#7d776c" : b.type === "trench" ? "#6b5235" : "#8a6638";
-        ctx.lineWidth = Math.max(2 / sc, b.type === "stoneWall" ? 0.008 : 0.005);
+        ctx.lineWidth = Math.max(2 / sc, b.type === "stoneWall" ? 0.004 : 0.0025);
         if (!done) ctx.setLineDash([0.02, 0.015]);
-        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+        // gaps where the wall has been broken through or where a gate stands
+        const len = Math.hypot(b.x2 - b.x, b.y2 - b.y) || 1;
+        const cuts: [number, number][] = [];
+        for (const [t, dmg] of b.holes ?? []) if (dmg >= 1) cuts.push([t - 0.011 / len, t + 0.011 / len]);
+        const gates = done ? st.structures.filter((q) => q.type === "gate" && Math.abs(q.x - b.x) < len + 0.1 && Math.abs(q.y - b.y) < len + 0.1 && distSeg(q.x, q.y, b) < 0.01) : [];
+        for (const q of gates) { const t = ((q.x - b.x) * (b.x2 - b.x) + (q.y - b.y) * (b.y2 - b.y)) / (len * len); cuts.push([t - 0.012 / len, t + 0.012 / len]); }
+        cuts.sort((p, q) => p[0] - q[0]);
+        ctx.beginPath();
+        let t0 = 0;
+        for (const [a0, a1] of cuts) { if (a0 > t0) { ctx.moveTo(b.x + (b.x2 - b.x) * t0, b.y + (b.y2 - b.y) * t0); ctx.lineTo(b.x + (b.x2 - b.x) * a0, b.y + (b.y2 - b.y) * a0); } t0 = Math.max(t0, a1); }
+        if (t0 < 1) { ctx.moveTo(b.x + (b.x2 - b.x) * t0, b.y + (b.y2 - b.y) * t0); ctx.lineTo(b.x2, b.y2); }
+        ctx.stroke();
         ctx.setLineDash([]);
+        // battered spots and rubble
+        for (const [t, dmg] of b.holes ?? []) {
+          const x = b.x + (b.x2 - b.x) * t, y = b.y + (b.y2 - b.y) * t;
+          ctx.fillStyle = dmg >= 1 ? (b.type === "stoneWall" ? "#8d877b" : "#6b4c2c") : "rgba(40,32,24,0.5)";
+          ctx.beginPath(); ctx.arc(x, y, Math.max(1.5 / sc, dmg >= 1 ? 0.006 : 0.003), 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (b.type === "gate" && done) {
+        // a gatehouse: two towers either side of the opening, along the wall
+        const w = st.structures.find((q) => (q.type === "palisade" || q.type === "stoneWall") && distSeg(b.x, b.y, q) < 0.01);
+        const ang = w ? Math.atan2(w.y2 - w.y, w.x2 - w.x) : 0;
+        const r = Math.max(2.5 / sc, 0.004);
+        ctx.fillStyle = "#8d8677"; ctx.strokeStyle = k?.color ?? "#333"; ctx.lineWidth = 1.5 / sc;
+        for (const sgn of [-1, 1]) {
+          const x = b.x + Math.cos(ang) * 0.015 * sgn, y = b.y + Math.sin(ang) * 0.015 * sgn;
+          ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.fill(); ctx.stroke();
+        }
       } else {
         const r = Math.max(4 / sc, b.type === "castle" ? 0.12 : b.type === "fort" ? 0.08 : 0.03);
         ctx.fillStyle = b.type === "bridge" ? "#9a7a4c" : b.type === "castle" || b.type === "fort" || b.type === "tower" || b.type === "watchtower" ? "#8d8677" : "#a98a5c";
@@ -584,6 +628,9 @@ export class MapView {
     }
     const blockMode = sc >= 25;
     this.markers = [];
+    const time = v.time ?? st.minute;
+    const busy = this.soldiers.update(st, this.world, time, v.live ?? false, blockMode ? shown : [], (f) => this.dotPx(f), (f) => st.kingdoms[f.owner]?.color ?? "#777", performance.now());
+    if (busy && (v.live || this.soldiers.busy())) this.dirty = true;
     if (blockMode) {
       for (const f of shown) this.drawBlock(st, f, v.selected.has(f.id), v.hover?.kind === "formation" && v.hover.id === f.id);
     }
@@ -668,8 +715,10 @@ export class MapView {
     // local frame: +x forward, +y right. Front edge at x = +d/2.
     const W = Math.max(3, w * sc), D = Math.max(4, d * sc);
     if (f.routing) ctx.globalAlpha = 0.6;
-    ctx.fillStyle = selected ? "rgba(243,210,122,0.35)" : "rgba(40,30,20,0.12)";
-    ctx.fillRect(-D / 2 - 2, -W / 2 - 2, D + 4, W + 4);
+    if (!(this.dotPx(f) > 0 && this.soldiers.has(f.id)) || selected) {
+      ctx.fillStyle = selected ? "rgba(243,210,122,0.25)" : "rgba(40,30,20,0.12)";
+      ctx.fillRect(-D / 2 - 2, -W / 2 - 2, D + 4, W + 4);
+    }
     const cav = isCavalry(f.role);
     if (f.guns > 0) {
       for (let i = 0; i < f.guns; i++) {
@@ -681,7 +730,20 @@ export class MapView {
     const depth = f.guns > 0 ? 2 : Math.max(1, Math.round(d / ((cav ? 3.2 : 1.6) / 1000) / (f.shape === "loose" || f.shape === "skirmish" ? 2 : 1)));
     const files = Math.max(1, Math.ceil(f.men / depth));
     const pxPerMan = W / files;
-    if (pxPerMan >= 1.1 && f.men <= 8000) {
+    if (this.dotPx(f) > 0 && this.soldiers.has(f.id)) {
+      // every man a dot that walks to his place (drawn in screen space)
+      ctx.restore();
+      this.soldiers.draw(ctx, cam, f, col);
+      ctx.save(); ctx.translate(sx, sy); ctx.rotate(f.facing);
+      if (f.routing) ctx.globalAlpha = 0.6;
+      if (f.guns > 0) {
+        for (let i = 0; i < f.guns; i++) {
+          const gy = -W / 2 + ((i + 0.5) / f.guns) * W;
+          ctx.fillStyle = "#4a3a28"; ctx.fillRect(-0.004 * sc, gy - 0.002 * sc, 0.008 * sc, 0.004 * sc);
+          ctx.fillStyle = "#2a2a2a"; ctx.fillRect(0, gy - 0.0012 * sc, 0.009 * sc, 0.0024 * sc);
+        }
+      }
+    } else if (pxPerMan >= 1.1 && f.men <= 8000) {
       ctx.fillStyle = col;
       const r = Math.max(0.5, Math.min(pxPerMan, D / depth) * (cav ? 0.42 : 0.38));
       for (let i = 0; i < f.men; i++) {
@@ -702,9 +764,12 @@ export class MapView {
       ctx.fillStyle = "rgba(20,15,10,0.3)";
       ctx.fillRect(D / 2 - Math.max(1.5, D * 0.2), -W / 2, Math.max(1.5, D * 0.2), W);
     }
-    ctx.strokeStyle = selected ? "#f3d27a" : hover ? "#fff6dc" : "rgba(30,20,10,0.8)";
+    const dots = this.dotPx(f) > 0 && this.soldiers.has(f.id);
+    ctx.strokeStyle = selected ? "#f3d27a" : hover ? "#fff6dc" : dots ? "rgba(30,20,10,0.25)" : "rgba(30,20,10,0.8)";
     ctx.lineWidth = selected ? 2.5 : 1;
+    if (dots && !selected && !hover) ctx.setLineDash([3, 3]);
     ctx.strokeRect(-D / 2 - 1, -W / 2 - 1, D + 2, W + 2);
+    ctx.setLineDash([]);
     // facing arrow
     ctx.fillStyle = selected ? "#f3d27a" : "rgba(30,20,10,0.8)";
     ctx.beginPath(); ctx.moveTo(D / 2 + 9, 0); ctx.lineTo(D / 2 + 3, -4); ctx.lineTo(D / 2 + 3, 4); ctx.closePath(); ctx.fill();
@@ -724,6 +789,62 @@ export class MapView {
       ctx.fillStyle = f.morale > 50 ? "#5c8a3c" : f.morale > 25 ? "#c49a2c" : "#a5281f";
       ctx.fillRect(sx - bw / 2, ly + 3, (bw * f.morale) / 100, 3);
       ctx.textAlign = "left";
+    }
+  }
+
+  /** On-screen size of one soldier dot, or 0 when the formation is drawn as a solid block. */
+  private dotPx(f: Formation): number {
+    const sc = this.cam.scale;
+    if (sc < 25) return 0;
+    const [w, d] = footprint(f);
+    const cav = isCavalry(f.role);
+    const n = Math.min(f.men, 2400);
+    const depth = f.guns > 0 ? 2 : Math.max(1, Math.round(d / ((cav ? 3.2 : 1.6) / 1000) / (f.shape === "loose" || f.shape === "skirmish" ? 2 : 1)));
+    const px = (w * sc) / Math.max(1, Math.ceil(n / depth));
+    return px >= 1.1 ? px : 0;
+  }
+
+  /** Beaten zones of area fire: own ones always, the one being aimed under the pointer in bright red. */
+  private drawBarrages(st: GameState, v: ViewState): void {
+    const ctx = this.ctx, cam = this.cam, sc = cam.scale;
+    const shape = (f: Formation, b: { x: number; y: number; shape: "circle" | "line"; ang: number }, strong: boolean) => {
+      const sz = barrageSize(f);
+      const [x, y] = cam.toScreen(b.x, b.y);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = strong ? "rgba(200,40,30,0.22)" : "rgba(200,40,30,0.1)";
+      ctx.strokeStyle = strong ? "rgba(200,40,30,0.95)" : "rgba(200,40,30,0.55)";
+      ctx.lineWidth = strong ? 2 : 1.2;
+      ctx.setLineDash(strong ? [] : [5, 4]);
+      ctx.beginPath();
+      if (b.shape === "circle") ctx.arc(0, 0, Math.max(5, sz.r * sc), 0, Math.PI * 2);
+      else { ctx.rotate(b.ang); const L = Math.max(10, sz.len * sc), W = Math.max(4, sz.w * sc); ctx.rect(-L / 2, -W / 2, L, W); }
+      ctx.fill(); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    };
+    for (const f of st.formations) {
+      if (!f.barrage || f.owner !== st.player) continue;
+      const sel = v.selected.has(f.id);
+      if (sel) {
+        const [ax, ay] = cam.toScreen(f.x, f.y), [bx, by] = cam.toScreen(f.barrage.x, f.barrage.y);
+        ctx.strokeStyle = "rgba(200,40,30,0.6)"; ctx.lineWidth = 1.2; ctx.setLineDash([2, 4]);
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.setLineDash([]);
+      }
+      shape(f, f.barrage, sel);
+    }
+    const a = v.aim;
+    if (a) {
+      const fs = st.formations.filter((f) => a.ids.includes(f.id));
+      for (const f of fs) shape(f, { x: a.x, y: a.y, shape: a.shape, ang: Math.atan2(a.y - f.y, a.x - f.x) + Math.PI / 2 }, true);
+      // range rings of the shooters
+      ctx.strokeStyle = "rgba(200,40,30,0.35)"; ctx.lineWidth = 1; ctx.setLineDash([6, 5]);
+      for (const f of fs) {
+        const [x, y] = cam.toScreen(f.x, f.y);
+        const r = (f.guns > 0 && f.gunType ? ({ cannon: 1, catapult: 0.3, trebuchet: 0.4 } as const)[f.gunType] : ({ bow: 0.23, crossbow: 0.26, handgun: 0.12 } as Record<string, number>)[f.kit.weapon] ?? 0.2) * sc;
+        if (r > 8) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); }
+      }
+      ctx.setLineDash([]);
     }
   }
 

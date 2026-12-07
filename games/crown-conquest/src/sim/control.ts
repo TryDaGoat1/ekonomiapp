@@ -1,5 +1,6 @@
 // Territorial control, sieges and military supply.
 
+import { breached, insideTown } from "./walls";
 import { dayOf, seasonOf } from "../core/calendar";
 import { fmt } from "../core/format";
 import { T, type World } from "../world/world";
@@ -49,12 +50,14 @@ export function hourlyControl(st: GameState, world: World): void {
       if (s.siegeBy !== lead) { s.siegeBy = lead; s.siegeDays = 0; if (st.kingdoms[s.controller]?.player) note(st, 3, "war", `${s.name} is under siege by ${st.kingdoms[lead]?.name}.`, s.x, s.y); }
       // Walls stop a direct entry. The player's troops pour through a breach on their own;
       // an escalade over intact walls needs an explicit storm order and siege kits. The AI decides itself.
-      const breach = s.wallHp < s.wallMax * 0.35;
+      const breach = breached(s);
       const kits = st.kingdoms[lead]?.equip.siegeKit ?? 0;
       const ordered = s.stormBy === lead && st.minute < (s.stormUntil ?? 0);
-      const assault = lead !== st.player || ordered || (breach && attackers.some((f) => f.owner === lead && f.order.type === "siege"));
+      // troops that got in through the breach fight in the streets whatever their order
+      const inside = breach && attackers.some((f) => f.owner === lead && insideTown(world, s, f.x, f.y));
+      const assault = lead !== st.player || ordered || inside || (breach && attackers.some((f) => f.owner === lead && f.order.type === "siege"));
       if (assault && (breach || (st.kingdoms[lead] && kits > 0 && atkMen > s.garrison * 3))) {
-        const wallF = breach ? 1.4 : 3.2;
+        const wallF = inside ? 0.4 : breach ? 1.4 : 3.2;
         if (!breach) st.kingdoms[lead].equip.siegeKit = Math.max(0, kits - Math.ceil(atkMen / 1500));
         const atkLoss = Math.min(atkMen * 0.03, s.garrison * 0.05 * wallF);
         const defLoss = Math.min(s.garrison, (atkMen * 0.012) / wallF);

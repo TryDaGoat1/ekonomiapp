@@ -1,28 +1,5 @@
 # Dev log
 
-## 2026-12-07 – restart in small steps: step 1, the map
-
-**Why:** the game had grown through a few very large requests and became hard to follow.
-We are rebuilding it one small, agreed step at a time.
-
-**Decisions**
-- The whole earlier version moved to `prototype/` (src, tests, features list), untouched and
-  excluded from the build and typecheck. It is reused by copying pieces into `src/` when a step needs them.
-- Copied as they were: `core/rng`, `data/geography`, `data/kingdoms` (the world generator still uses
-  it for towns and roads), `world/world`, `world/path`, and the terrain tile renderer and worker.
-- New: `render/camera.ts` (zoom limits, named levels, animated flights, glide), `render/mapView.ts`
-  (table, frame, terrain), `ui/input.ts` (mouse, keys, touch), `ui/controls.ts` (zoom bar,
-  overview map, scale bar).
-- Zoom-out limit: the whole map fits in the free area with an 8% margin, so the frame and the
-  table are always visible fully zoomed out. Pan limit: the screen centre stays on the map.
-
-**Fixed**
-- Faint tile seams in the terrain: each tile's low-resolution base was upscaled with smoothing that
-  clamped at the tile edge. The base is now painted with one extra sample on each side and cropped,
-  so neighbouring tiles blend identically.
-- Phone layout: the vertical zoom bar covered the map, so on phones it is a row at the bottom.
-
-
 ## 2026-12-06 – first playable version
 
 **Architecture decisions**
@@ -94,3 +71,31 @@ We are rebuilding it one small, agreed step at a time.
 - Unit tests: 7 new tests in `test/war.test.ts`; all 15 pass.
 - Browser (Playwright, 1280 px and an iPhone 13 profile): the whole map in its frame, two-finger pinch in and out (map scale 2 → 8 → 2.7, page zoom stays 1), siege panel with a disabled escalade and its reason, demand surrender, plunder (+12,700 gold) with a confirmation, burning (walls gone, charred ruins), the peace table, the fall of Paris opening talks with three options, "Set terms at the treaty table" opening the treaty, and annexation ending France. No page errors.
 - Not watched in the browser: AI raiders actually marching on the player's towns during play.
+
+## 2026-12-07 – restart dropped; zoom bar; large military update
+
+**Request.** The restart (a new map on its own, step 1) took too long, so it was dropped and work continues on the old game. From the new map: the same zooming ("zooma på samma sätt så längre ner"), but without changing the frame or surroundings and without the scale bar. Then a large military update: walls that block, gates, breaches and ladders; no overlapping armies, with pushing and flanking; ranged fire at a distance; animated formation changes; a Shoot order with circle or line; cannons that break walls; and AI wars with fewer raids, main armies on the roads, and wealth and culture deciding the mix.
+
+**Restart.** The map-only commit was reverted. The terrain seam fix from it was kept, because it fixes a real bug in the old game too.
+
+**How the zoom request was read.** The old game already zoomed down to 8000 px/km, the same depth as the new map. What it lacked was the new map's way of zooming: the bar with named levels, animated zoom around the pointer, double-click or double-tap to zoom in, and two-finger tap to zoom out. That is what was added, in the old frame. The bar lies horizontally at the bottom right, because the side panel covers the right edge.
+
+**Found on the way**
+- Camera flights stopped after one frame when the game was paused: the map cleared its "dirty" flag after drawing even while a flight was running. Fixed (`render/map.ts`).
+- A lone formation under a hostile town wall was simulated in coarse steps, so the defenders never shot at it. Now formations within 1.5 km of a hostile, garrisoned, walled town count as in combat.
+- Troops that got in through a breach stood in the market square under arrow fire from the walls, and nothing happened, because a breach only counted as an assault with the Siege order. Troops inside a breached town now fight the garrison in the streets, and the wall archers stop shooting at them.
+
+**Decisions**
+- The wall a town is drawn with is the wall the simulation uses (`sim/townplan.ts`, `sim/walls.ts`). Damage is per stretch; a stretch at 1 or more is a hole.
+- Detours are planned only when a step would cross a wall. They are short lists of waypoints round the wall, through a gate or hole, or over the wall.
+- What the map shows (shots, falling men, dust) comes from an event queue (`sim/fx.ts`), not from the save. The soldier dots are drawing only and do not affect the simulation.
+- The raiding tradition is a fixed table per realm (`RAIDERS` in `sim/ai.ts`); the starting wealth comes from the realm data. Both together give `raidiness` and `armyScale`.
+
+**Checked**
+- `tsc --noEmit`, all 25 unit tests and `vite build` pass.
+- Browser (Playwright, 1280 px and iPhone 13), no page errors:
+  - zoom: level click, double-click, −/+, dragging along the bar, double-tap, two-finger tap and the + button on the phone;
+  - siege: cannons on Stirling, breach with rubble, infantry through the gap under fire;
+  - field battle: arrows, the target charging, formation change animated.
+- AI: a 150-day run with 11 wars. Raiders came only from eastern realms.
+- **Not checked:** a full siege played by hand from start to finish; built gates in the browser (covered by a unit test); performance with very many soldier dots on a weak phone.

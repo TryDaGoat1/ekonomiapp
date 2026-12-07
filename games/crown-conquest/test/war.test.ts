@@ -5,6 +5,9 @@ import { applyProposal, evaluate, strength } from "../src/sim/diplomacy";
 import { burn, capitalHeld, dailySieges, orderStorm, peaceCost, plunder, stormCheck, surrenderOdds } from "../src/sim/war";
 import { popOf } from "../src/sim/economy";
 import type { GameState } from "../src/sim/types";
+import { armyScale, raidiness } from "../src/sim/ai";
+import { makeFormation } from "../src/sim/military";
+import { pathTo } from "../src/sim/battle";
 
 const world = new World(1450);
 const game = (): GameState => createGame(world, { seed: 1450, player: "france", custom: null, difficulty: "normal", campaignName: "t" });
@@ -95,5 +98,28 @@ describe("invasion routes", () => {
     };
     expect(share("road")).toBeGreaterThan(share("wild") + 0.2);
     expect(strength(st, "france")).toBeGreaterThan(0);
+  });
+});
+
+describe("ways of war", () => {
+  it("rich crowns rarely raid and field big armies; poor raiding peoples raid more with smaller armies", () => {
+    const st = game();
+    const K = st.kingdoms;
+    for (const rich of ["france", "burgundy", "venice"]) for (const poor of ["novgorod", "lithuania", "ireland", "horde"]) {
+      expect(raidiness(K[rich])).toBeLessThan(raidiness(K[poor]) - 0.4);
+      expect(armyScale(K[rich])).toBeGreaterThan(armyScale(K[poor]) * 1.3);
+    }
+  });
+
+  it("the main army marches by road", () => {
+    const st = game();
+    const a = st.settlements[st.kingdoms.france.capital], b = st.settlements.find((s) => s.owner === "france" && Math.hypot(s.x - a.x, s.y - a.y) > 150)!;
+    const f = makeFormation(st, "france", "Main", 3000, { weapon: "spear", shield: true, armour: "light", helmet: true, mounted: false, lance: false }, 0, null, 0);
+    f.x = a.x; f.y = a.y;
+    pathTo({ world }, f, b.x, b.y, "road");
+    const p = [[f.x, f.y], ...f.path!];
+    let on = 0, n = 0;
+    for (let i = 0; i + 1 < p.length; i++) for (let t = 0; t < 1; t += 0.25) { n++; if (world.road[world.idx(p[i][0] + (p[i + 1][0] - p[i][0]) * t, p[i][1] + (p[i + 1][1] - p[i][1]) * t)]) on++; }
+    expect(on / n).toBeGreaterThan(0.6);
   });
 });

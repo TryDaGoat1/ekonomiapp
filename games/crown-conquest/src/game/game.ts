@@ -20,6 +20,7 @@ export type Armed =
   | { kind: "order"; type: "move" | "attack" | "charge" | "follow" | "guard" | "escort" | "pursue" | "siege" | "garrison" | "defend" | "face" | "split" | "merge" | "embark" | "fleetMove" | "blockade" }
   | { kind: "patrol"; pts: [number, number][] }
   | { kind: "build"; type: string; x?: number; y?: number }
+  | { kind: "shoot"; shape: "circle" | "line" }
   | null;
 
 export class Game {
@@ -103,8 +104,11 @@ export class Game {
         this.afterSim();
       }
     }
+    this.view.time = this.st.minute + (this.speed > 0 ? Math.min(this.acc, 10) : 0);
+    this.view.live = this.speed > 0 && !this.eventOpen && !this.over;
+    if (this.view.live && this.map.soldiers.busy()) this.map.dirty = true;
     this.map.work(this.map.dirty ? 6 : 12);
-    if (this.map.dirty) this.map.render(this.st, this.view, now);
+    if (this.map.dirty) { this.map.render(this.st, this.view, now); this.ui.updateZoombar(); }
     this.uiTimer += dt;
     if (this.uiTimer > 250) { this.uiTimer = 0; this.ui.tick(); }
     requestAnimationFrame(this.frame);
@@ -194,6 +198,7 @@ export class Game {
     for (const id of ids) this.view.selected.add(id);
     if (ids.length) { this.view.settlement = null; this.view.fleet = null; }
     this.armed = null;
+    this.view.aim = null;
     this.map.dirty = true;
     this.ui.contextDirty = true;
   }

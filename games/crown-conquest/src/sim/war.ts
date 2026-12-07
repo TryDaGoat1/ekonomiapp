@@ -2,6 +2,7 @@
 // Peace terms are priced in "treaty points": the loser accepts when the victor's leverage
 // (war score, exhaustion, relative strength and above all the fall of the capital) covers them.
 
+import { breached } from "./walls";
 import { hash2 } from "../core/rng";
 import { fmt } from "../core/format";
 import type { World } from "../world/world";
@@ -136,7 +137,7 @@ export function surrenderOdds(st: GameState, s: Settlement, by: string): number 
   const men = st.formations.filter((f) => f.owner === by && Math.hypot(f.x - s.x, f.y - s.y) < 3).reduce((a, f) => a + f.men * proficiency(f), 0);
   // a fed garrison behind sound walls holds out; hunger and breaches break it
   const food = s.garrisonFood <= 0 ? 0.3 : s.garrisonFood < 7 ? 0.1 : s.garrisonFood < 15 ? 0.03 : 0;
-  const walls = !s.wallMax ? 0.08 : s.wallHp < s.wallMax * 0.35 ? 0.12 : (1 - s.wallHp / s.wallMax) * 0.05;
+  const walls = !s.wallMax ? 0.08 : breached(s) ? 0.12 : (1 - s.wallHp / s.wallMax) * 0.05;
   const ratio = Math.min(0.03, (men / Math.max(60, s.garrison) / 10) * 0.02);
   const time = Math.min(0.05, s.siegeDays / 600);
   return Math.min(0.9, food + walls + ratio + time);
@@ -175,7 +176,7 @@ export function demandSurrender(st: GameState, world: World, s: Settlement, by: 
 export function stormCheck(st: GameState, s: Settlement, by: string): string | null {
   if (s.siegeBy !== by) return "Besiege the town first.";
   const men = st.formations.filter((f) => f.owner === by && Math.hypot(f.x - s.x, f.y - s.y) < 3).reduce((a, f) => a + f.men, 0);
-  if (s.wallHp < s.wallMax * 0.35) return null;
+  if (breached(s)) return null;
   if ((st.kingdoms[by]?.equip.siegeKit ?? 0) <= 0) return "The walls are intact: breach them with artillery first, or bring siege kits (ladders and rams).";
   if (men < s.garrison * 3) return `Escalade needs three times the garrison (${fmt(s.garrison * 3)} men).`;
   return null;
@@ -250,7 +251,7 @@ export function burn(st: GameState, s: Settlement, by: string): string {
   const k = st.kingdoms[by];
   scale(s, 0.3);
   for (const key of Object.keys(s.dev) as (keyof Settlement["dev"])[]) s.dev[key] = Math.round(s.dev[key] * 0.4);
-  s.fort = 0; s.wallHp = 0; s.wallMax = 0; s.garrison = 0; s.garrisonFood = 0;
+  s.fort = 0; s.wallHp = 0; s.wallMax = 0; s.wallDmg = undefined; s.garrison = 0; s.garrisonFood = 0;
   s.happiness = 0;
   s.unrest = 100;
   s.port = s.port && popOf(s) > 4000;

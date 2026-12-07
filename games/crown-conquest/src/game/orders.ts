@@ -62,6 +62,7 @@ export function groupOrder(st: GameState, world: World, fs: Formation[], x: numb
 function assign(world: World, f: Formation, type: OrderType, x: number, y: number, facing: number, target?: number): boolean {
   f.order = { type, x, y, facing, target };
   f.path = null;
+  f.barrage = null;
   f.drilling = false;
   if (f.base != null && Math.hypot(x - f.x, y - f.y) > 0.05) f.base = null;
   if (Math.hypot(x - f.x, y - f.y) < 0.02) { f.facing = facing; return true; }
@@ -78,6 +79,7 @@ export function targetOrder(fs: Formation[], type: "attack" | "charge" | "pursue
     f.path = null;
     f.drilling = false;
     f.base = null;
+    f.barrage = null;
   });
 }
 
@@ -85,12 +87,14 @@ export function simpleOrder(fs: Formation[], type: "hold" | "defend" | "fortify"
   for (const f of fs) {
     f.order = type === "defend" || type === "hold" || type === "fortify" ? { type, x: f.x, y: f.y, facing: f.facing } : { type };
     f.path = null;
+    f.barrage = null;
     f.drilling = false;
   }
 }
 
 export function patrolOrder(world: World, fs: Formation[], pts: [number, number][]): void {
   for (const f of fs) {
+    f.barrage = null;
     f.order = { type: "patrol", points: pts.map(([x, y]) => [x, y]), patrolIdx: 0 };
     f.path = null; f.base = null; f.drilling = false;
     void world;
@@ -99,4 +103,22 @@ export function patrolOrder(world: World, fs: Formation[], pts: [number, number]
 
 export function faceOrder(fs: Formation[], facing: number): void {
   for (const f of fs) { f.facing = facing; if (f.order.facing != null) f.order.facing = facing; }
+}
+
+/**
+ * Area fire: missile troops and guns rain on a circle or along a line until ordered otherwise.
+ * Out of range they first walk forward until the area is in range. Anyone inside the area is hit,
+ * your own men included.
+ */
+export function barrageOrder(fs: Formation[], x: number, y: number, shape: "circle" | "line"): number {
+  let n = 0;
+  for (const f of fs) {
+    if (!isRanged(f.role) || f.ammo <= 0) continue;
+    const ang = Math.atan2(y - f.y, x - f.x) + Math.PI / 2; // a line faces the shooters
+    f.barrage = { x, y, shape, ang };
+    f.order = { type: "hold", x: f.x, y: f.y, facing: Math.atan2(y - f.y, x - f.x) };
+    f.path = null; f.drilling = false; f.fire = "atWill";
+    n++;
+  }
+  return n;
 }

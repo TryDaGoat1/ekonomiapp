@@ -1,5 +1,6 @@
 // Population, labour, production of raw resources, taxation, expenses and policies.
 
+import { repairTownWall } from "./walls";
 import { dayOf, dayOfYear, harvestWeight, yearOf } from "../core/calendar";
 import { clamp, fmt } from "../core/format";
 import { hash2 } from "../core/rng";
@@ -219,6 +220,7 @@ export function dailyEconomy(st: GameState, world: World, k: Kingdom): void {
     const fortCost = [0, 0.4, 1.5, 3][s.fort] + s.garrison * (0.5 / 30) * p.wage;
     payOrDebt(k, "Fortifications & garrisons", fortCost);
     if (s.wallHp < s.wallMax && !s.siegeBy) s.wallHp = Math.min(s.wallMax, s.wallHp + s.wallMax * 0.004);
+    repairTownWall(s);
     if (s.garrisonFood < 120 && !s.siegeBy) s.garrisonFood = Math.min(120, s.garrisonFood + 2);
   }
 

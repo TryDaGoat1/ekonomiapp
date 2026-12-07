@@ -12,6 +12,8 @@ import { settlementGrid } from "./control";
 import { WEATHER_INFO, weatherAt, mudAt } from "./weather";
 import { daylight } from "../core/calendar";
 import { Rng } from "../core/rng";
+import { pushFx, type FxKind } from "./fx";
+import { barriersNear, damageTownWall, hitPerShot, townWall, distSeg, damageBuiltWall, detour, firstBlock, gateOpen, insideTown, insidePoly, townWalled, type Crossing, type Waypoint } from "./walls";
 
 const TAU = Math.PI * 2;
 export const angDiff = (a: number, b: number): number => {
@@ -96,10 +98,16 @@ export function stepFormations(st: GameState, world: World, dt: number, onSubste
     if (l) l.push(f); else ctx.hash.set(k, [f]);
   }
   hotOwners.clear();
-  const hot: Formation[] = [], cold: Formation[] = [];
+  const hot: Formation[] = [], cold: Formation[] = [], grid = settlementGrid(st);
   for (const f of ctx.byId.values()) {
     let h = false;
     near(ctx, f.x, f.y, 8, (g) => { if (!h && isHostile(ctx, f, g)) h = true; });
+    if (f.barrage || (f.guns > 0 && f.order.type === "siege")) h = true;
+    // under the walls of a hostile town: the defenders shoot, so minute by minute
+    if (!h) for (const id of grid.get(Math.floor(f.x / 10) * 4096 + Math.floor(f.y / 10)) ?? []) {
+      const s = st.settlements[id];
+      if (s.garrison >= 20 && Math.abs(f.x - s.x) < 1.5 && Math.abs(f.y - s.y) < 1.5 && townWalledAndHostile(ctx, s, f.owner)) { h = true; break; }
+    }
     if (h) { hot.push(f); hotOwners.add(f.owner); } else cold.push(f);
   }
   if (cold.length) pipeline(ctx, cold, dt, false);
@@ -109,6 +117,7 @@ export function stepFormations(st: GameState, world: World, dt: number, onSubste
       if (i > 0) { rehash(ctx); onSubstep?.(i); }
       pipeline(ctx, hot.filter((f) => ctx.byId.has(f.id)), dt / sub, true);
       structureFire(ctx);
+      townFire(ctx);
       updateBattles(ctx, st.minute + i * (dt / sub));
       ctx.combatThisStep.clear();
     }
@@ -163,6 +172,7 @@ function pipeline(ctx: Ctx, set: Formation[], dt: number, combat: boolean): void
     for (const f of set) if (ctx.byId.has(f.id)) moraleStep(ctx, f, []);
     return;
   }
+  press(ctx, set);
   for (const [id, enemies] of contacts) {
     const f = ctx.byId.get(id);
     if (!f) continue;
@@ -170,6 +180,62 @@ function pipeline(ctx: Ctx, set: Formation[], dt: number, combat: boolean): void
   }
   for (const f of set) if (ctx.byId.has(f.id) && isRanged(f.role) && !contacts.has(f.id)) shoot(ctx, f);
   for (const f of set) if (ctx.byId.has(f.id)) moraleStep(ctx, f, contacts.get(f.id) ?? []);
+}
+
+// ---------------- bodies of men: no walking through each other ----------------
+/** Fighting strength pressing on the line: numbers, morale, order and fatigue. */
+function weight(ctx: Ctx, f: Formation): number {
+  const mom = chargeMomentum.get(f.id) ?? 0;
+  return f.men * (0.55 + 0.45 * f.morale / 100) * f.quality * SHAPES[f.shape].front * (1 - f.fatigue / 220) * (f.routing ? 0.3 : 1) * (mom > 0 ? 1.8 : 1) * (isCavalry(f.role) ? 1.6 : 1);
+}
+
+function canShove(ctx: Ctx, f: Formation, dx: number, dy: number): boolean {
+  const nx = f.x + dx, ny = f.y + dy;
+  if (ctx.world.speedFactor(ctx.world.idx(nx, ny), isCavalry(f.role)) <= 0) return false;
+  const bars = barriersNear(ctx.st, ctx.world, f.owner, f.x, f.y, 0.05, settlementGrid(ctx.st));
+  return !bars.length || !firstBlock(bars, f.x, f.y, nx, ny);
+}
+
+/**
+ * Formations are solid bodies of men. Enemies that meet stop at each other's front rank instead
+ * of overlapping, and the stronger side slowly shoves the weaker back. Friendly formations that
+ * are both in a battle keep apart too.
+ */
+function press(ctx: Ctx, set: Formation[]): void {
+  for (const f of set) {
+    if (!ctx.byId.has(f.id) || f.base != null) continue;
+    near(ctx, f.x, f.y, 1, (g) => {
+      if (g.id <= f.id || g.base != null || g.embarked != null || !ctx.byId.has(g.id)) return;
+      const hostileP = isHostile(ctx, f, g);
+      if (!hostileP && (f.battleId == null || g.battleId == null)) return;
+      let d = Math.hypot(g.x - f.x, g.y - f.y);
+      if (d < 1e-6) { g.x += 0.002; d = 0.002; }
+      const dir = Math.atan2(g.y - f.y, g.x - f.x);
+      const need = extent(f, dir) + extent(g, dir + Math.PI);
+      const ux = (g.x - f.x) / d, uy = (g.y - f.y) / d;
+      const wf = weight(ctx, f), wg = weight(ctx, g);
+      if (d < need) {
+        // overlap: the lighter body gives more ground
+        const o = need - d, share = wg / Math.max(1e-6, wf + wg);
+        if (canShove(ctx, f, -ux * o * share, -uy * o * share)) { f.x -= ux * o * share; f.y -= uy * o * share; }
+        if (canShove(ctx, g, ux * o * (1 - share), uy * o * (1 - share))) { g.x += ux * o * (1 - share); g.y += uy * o * (1 - share); }
+      }
+      if (!hostileP || d > need + 0.012) return;
+      // shoving match: both lines move together towards the weaker side's rear, a few metres a minute
+      const net = (wf - wg) / Math.max(1e-6, wf + wg);
+      const push = 0.005 * net * ctx.dt;
+      if (Math.abs(push) < 1e-5) return;
+      const mover = push > 0 ? g : f, follower = push > 0 ? f : g;
+      const sx = ux * push, sy = uy * push;
+      if (mover.order.type === "hold" && mover.dugIn > 0.5) return; // dug in: they hold the ground
+      if (canShove(ctx, mover, sx, sy)) {
+        mover.x += sx; mover.y += sy;
+        if (canShove(ctx, follower, sx, sy)) { follower.x += sx; follower.y += sy; }
+        mover.fatigue = Math.min(100, mover.fatigue + 0.1 * ctx.dt);
+        mover.morale -= 0.05 * ctx.dt * Math.abs(net);
+      }
+    });
+  }
 }
 
 // ---------------- orders and movement ----------------
@@ -198,59 +264,90 @@ function turnToward(f: Formation, heading: number, dt: number): void {
   f.facing += clamp(d, -rate, rate);
 }
 
-/** Moves towards a point; returns true on arrival. */
+/** Detours past walls per formation. Transient: after loading a save they are planned again. */
+const detours = new Map<number, { tx: number; ty: number; pts: Waypoint[] }>();
+/** Formations passing a gate, a hole or climbing ladders this minute (for drawing and defenders' fire). */
+export const squeezing = new Map<number, { x: number; y: number; climb: boolean; t: number }>();
+export const clearDetours = (): void => { detours.clear(); squeezing.clear(); };
+
+/** Moves towards a point, around or through walls in the way; returns true on arrival (or when stopped by a wall). */
 function moveTo(ctx: Ctx, f: Formation, tx: number, ty: number, speedMul = 1): boolean {
+  let d = detours.get(f.id);
+  if (d && Math.hypot(d.tx - tx, d.ty - ty) > 0.05) { detours.delete(f.id); d = undefined; }
+  if (d) {
+    const w = d.pts[0];
+    if (w.squeeze) squeezing.set(f.id, { x: w.x, y: w.y, climb: !!w.climb, t: ctx.st.minute });
+    const r = stepTo(ctx, f, w.x, w.y, speedMul * (w.climb ? 0.2 : w.squeeze ? 0.45 : 1), w.x, w.y, !!w.climb);
+    if (r === "blocked") { detours.delete(f.id); return true; }
+    if (r === "arrived" && detours.get(f.id) === d && d.pts[0] === w) { d.pts.shift(); if (!d.pts.length) detours.delete(f.id); }
+    return false;
+  }
+  return stepTo(ctx, f, tx, ty, speedMul, tx, ty, false) !== "moving";
+}
+
+function canClimb(ctx: Ctx, f: Formation): boolean {
+  return !isCavalry(f.role) && f.guns === 0 && f.wagons === 0 && (ctx.st.kingdoms[f.owner]?.equip.siegeKit ?? 0) > 0
+    && (f.order.type === "attack" || f.order.type === "charge" || f.order.type === "siege" || f.order.type === "move");
+}
+
+function stepTo(ctx: Ctx, f: Formation, tx: number, ty: number, speedMul: number, goalX: number, goalY: number, climbing: boolean): "arrived" | "moving" | "blocked" {
   const k = ctx.st.kingdoms[f.owner];
   const enemyNear = nearestEnemy(ctx, f, 4, false) != null;
   const dist = Math.hypot(tx - f.x, ty - f.y);
-  if (dist < 0.005) return true;
+  if (dist < 0.005) return "arrived";
   const sp = speedKmh(f, enemyNear, k) * terrainSpeed(ctx, f, f.x, f.y) * speedMul;
   if (sp <= 0) {
     // stuck on impassable ground (e.g. after a rout); step to nearest passable neighbour
     f.x += Math.cos(f.facing) * 0.05; f.y += Math.sin(f.facing) * 0.05;
-    return false;
+    return "moving";
   }
   const step = (sp * ctx.dt) / 60;
   const h = Math.atan2(ty - f.y, tx - f.x);
   turnToward(f, h, ctx.dt);
   const nx = f.x + Math.cos(h) * Math.min(step, dist), ny = f.y + Math.sin(h) * Math.min(step, dist);
-  if (ctx.world.speedFactor(ctx.world.idx(nx, ny), isCavalry(f.role)) <= 0) return true;
-  if (blockedByWall(ctx, f, nx, ny)) return true;
-  if (blockedByTownWalls(ctx, f, nx, ny)) return true;
+  if (ctx.world.speedFactor(ctx.world.idx(nx, ny), isCavalry(f.role)) <= 0) return "blocked";
+  if (!climbing) {
+    const bars = barriersNear(ctx.st, ctx.world, f.owner, f.x, f.y, Math.min(step, dist) + 0.05, settlementGrid(ctx.st));
+    const c = bars.length ? firstBlock(bars, f.x, f.y, nx, ny) : null;
+    if (c) {
+      const plan = detour(c, f.x, f.y, goalX, goalY, canClimb(ctx, f));
+      const cur = detours.get(f.id);
+      if (plan && (!cur || cur.pts.length + plan.length <= 60)) {
+        if (plan.some((w) => w.climb) && k) k.equip.siegeKit = Math.max(0, k.equip.siegeKit - Math.ceil(f.men / 1500));
+        // on the way to a passage another stretch of wall is in the way: go around it first
+        if (cur) cur.pts.unshift(...plan);
+        else detours.set(f.id, { tx: goalX, ty: goalY, pts: plan });
+        return "moving";
+      }
+      // no way past: hack at a hostile wall, or stand before it
+      hitWall(ctx, f, c);
+      return "blocked";
+    }
+  }
   f.x = nx; f.y = ny;
   f.fatigue = Math.min(100, f.fatigue + (enemyNear ? (speedMul > 1.2 ? 0.9 : 0.08) : 0.012) * ctx.dt * (f.shape === "column" ? 0.6 : 1));
   f.dugIn = 0;
   if (f.base != null) f.base = null;
   f.drilling = false;
-  return step >= dist;
+  return step >= dist ? "arrived" : "moving";
 }
 
-function blockedByWall(ctx: Ctx, f: Formation, nx: number, ny: number): boolean {
-  for (const s of ctx.st.structures) {
-    if ((s.type !== "palisade" && s.type !== "stoneWall") || s.progress < 1 || s.hp <= 0) continue;
-    if (s.owner === f.owner || !atWar(ctx.st, s.owner, f.owner)) continue;
-    if (segIntersect(f.x, f.y, nx, ny, s.x, s.y, s.x2, s.y2)) {
-      // attack the wall instead
-      const dmg = f.men * 0.004 * ctx.dt * (f.kit.weapon === "none" ? 0.5 : 1);
-      s.hp -= dmg;
-      ctx.combatThisStep.add(f.id);
-      return true;
-    }
-  }
-  return false;
+/** Troops stopped by a built wall of an enemy break through it in time: wood quickly, stone slowly. */
+function hitWall(ctx: Ctx, f: Formation, c: Crossing): void {
+  if (c.b.kind !== "built" || !c.b.walls) return;
+  const w = c.b.walls.find((q) => distToSeg(c.x, c.y, q) < 0.002);
+  if (!w || w.owner === f.owner || !atWar(ctx.st, w.owner, f.owner)) return;
+  const len = Math.hypot(w.x2 - w.x, w.y2 - w.y) || 1;
+  const t = ((c.x - w.x) * (w.x2 - w.x) + (c.y - w.y) * (w.y2 - w.y)) / (len * len);
+  const amount = f.men * 0.00003 * ctx.dt * (f.kit.weapon === "none" ? 0.5 : 1) * (w.type === "stoneWall" ? 0.25 : 1);
+  if (damageBuiltWall(w, t, amount) && (f.owner === ctx.st.player || w.owner === ctx.st.player)) note(ctx.st, 2, "war", `${f.name} broke through the ${w.type === "stoneWall" ? "stone wall" : "palisade"}.`, c.x, c.y);
+  ctx.combatThisStep.add(f.id);
 }
 
-/** Intact town walls keep enemies out; a breach (walls below 35%) lets them in. */
-export const TOWN_WALL_KM = 0.45;
-function blockedByTownWalls(ctx: Ctx, f: Formation, nx: number, ny: number): boolean {
-  for (const id of settlementGrid(ctx.st).get(Math.floor(nx / 10) * 4096 + Math.floor(ny / 10)) ?? []) {
-    const s = ctx.st.settlements[id];
-    if (s.wallHp <= 0 || s.garrison <= 0 || s.wallHp < s.wallMax * 0.35) continue;
-    if (Math.hypot(nx - s.x, ny - s.y) >= TOWN_WALL_KM || Math.hypot(f.x - s.x, f.y - s.y) < TOWN_WALL_KM) continue;
-    if (!ctx.wars.has(f.owner + "|" + s.controller) && f.owner !== "rebels") continue;
-    return true;
-  }
-  return false;
+function distToSeg(x: number, y: number, w: { x: number; y: number; x2: number; y2: number }): number {
+  const dx = w.x2 - w.x, dy = w.y2 - w.y, l2 = dx * dx + dy * dy || 1e-12;
+  const u = Math.max(0, Math.min(1, ((x - w.x) * dx + (y - w.y) * dy) / l2));
+  return Math.hypot(w.x + u * dx - x, w.y + u * dy - y);
 }
 
 export function segIntersect(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): boolean {
@@ -260,6 +357,8 @@ export function segIntersect(ax: number, ay: number, bx: number, by: number, cx:
 
 function followPath(ctx: Ctx, f: Formation, speedMul = 1): boolean {
   if (!f.path || !f.path.length) return true;
+  // a route point inside a hostile walled town is skipped: the column goes around the town
+  while (f.path.length > 1 && insideClosedTown(ctx, f, f.path[0][0], f.path[0][1])) f.path.shift();
   const [tx, ty] = f.path[0];
   if (moveTo(ctx, f, tx, ty, speedMul)) {
     f.path.shift();
@@ -268,10 +367,18 @@ function followPath(ctx: Ctx, f: Formation, speedMul = 1): boolean {
   return false;
 }
 
-export function pathTo(ctx: { world: World }, f: Formation, x: number, y: number): boolean {
+function insideClosedTown(ctx: Ctx, f: Formation, x: number, y: number): boolean {
+  for (const id of settlementGrid(ctx.st).get(Math.floor(x / 10) * 4096 + Math.floor(y / 10)) ?? []) {
+    const s = ctx.st.settlements[id];
+    if (townWalled(s) && !gateOpen(ctx.st, s.controller, f.owner, s.garrison <= 0) && insideTown(ctx.world, s, x, y)) return true;
+  }
+  return false;
+}
+
+export function pathTo(ctx: { world: World }, f: Formation, x: number, y: number, prefer?: "road"): boolean {
   const d = Math.hypot(x - f.x, y - f.y);
   if (d < 6 && ctx.world.speedFactor(ctx.world.idx(x, y), isCavalry(f.role)) > 0) { f.path = [[x, y]]; return true; }
-  const mode = f.raid ? (f.raid.route === "road" ? "road" : "wild") : isCavalry(f.role) ? "cavalry" : "foot";
+  const mode = prefer ?? (f.raid ? (f.raid.route === "road" ? "road" : "wild") : isCavalry(f.role) ? "cavalry" : "foot");
   const p = ctx.world.path(f.x, f.y, x, y, mode) ?? (f.raid ? ctx.world.path(f.x, f.y, x, y, "foot") : null);
   if (!p) return false;
   f.path = p.slice(1);
@@ -286,6 +393,14 @@ function decideAndMove(ctx: Ctx, f: Formation, inContact: boolean): void {
     f.fatigue = Math.min(100, f.fatigue + 0.25 * ctx.dt);
     return; // pinned in melee
   }
+  if (f.barrage && isRanged(f.role) && f.ammo > 0 && f.fire !== "hold") {
+    // area fire: close to range, then stand and shoot
+    const b = f.barrage, d = Math.hypot(b.x - f.x, b.y - f.y);
+    if (d > fireRange(ctx, f) * 0.95) moveTo(ctx, f, b.x, b.y);
+    else { f.path = null; turnToward(f, Math.atan2(b.y - f.y, b.x - f.x), ctx.dt); rest(f, ctx.dt); }
+    return;
+  }
+  if (f.barrage && f.ammo <= 0) f.barrage = null;
   switch (o.type) {
     case "move": case "garrison": case "siege": {
       if (o.type === "siege" && !f.path && o.x != null && o.y != null && Math.hypot(o.x - f.x, o.y - f.y) < 0.6) { rest(f, ctx.dt); break; }
@@ -489,6 +604,50 @@ function structureFire(ctx: Ctx): void {
   }
 }
 
+/**
+ * The garrison on the town walls shoots at enemies close to the walls, and pours arrows and
+ * stones on those squeezing through a breach or climbing ladders.
+ */
+function townFire(ctx: Ctx): void {
+  const st = ctx.st, grid = settlementGrid(st);
+  for (const f of [...ctx.byId.values()]) {
+    if (f.embarked != null || !ctx.byId.has(f.id)) continue;
+    for (const id of grid.get(Math.floor(f.x / 10) * 4096 + Math.floor(f.y / 10)) ?? []) {
+      const s = st.settlements[id];
+      if (s.garrison < 20 || !townWalledAndHostile(ctx, s, f.owner)) continue;
+      if (Math.abs(f.x - s.x) > 2.5 || Math.abs(f.y - s.y) > 2.5) continue;
+      const wl = townWall(ctx.world, s);
+      if (Math.hypot(f.x - s.x, f.y - s.y) > wl.ext + 0.2) continue;
+      if (insidePoly(wl.pts, f.x, f.y)) continue; // inside: a street fight, settled with the siege
+      let dw = Infinity, px = s.x, py = s.y;
+      for (let j = 0; j < wl.pts.length; j++) {
+        const [ax, ay] = wl.pts[j], [bx, by] = wl.pts[(j + 1) % wl.pts.length];
+        const d = distSeg(f.x, f.y, ax, ay, bx, by);
+        if (d < dw) { dw = d; px = (ax + bx) / 2; py = (ay + by) / 2; }
+      }
+      if (dw > 0.18) continue;
+      const sq = squeezing.get(f.id);
+      const gap = sq && sq.t === st.minute && Math.hypot(sq.x - s.x, sq.y - s.y) < wl.ext + 0.1;
+      const armour = ARMOUR_VALUE[f.kit.armour] + (f.kit.helmet ? 0.08 : 0);
+      const shooters = Math.min(s.garrison, 3000) * 0.5;
+      const kills = Math.min(f.men, shooters * 0.006 * ctx.dt * (gap ? (sq!.climb ? 5 : 3.5) : 1) * (1 - armour * 0.5) * (f.kit.shield ? 0.75 : 1) * (0.5 + 0.5 * daylight(st.minute)));
+      if (kills <= 0) continue;
+      const before = f.men;
+      f.men -= kills;
+      f.morale -= (kills / Math.max(1, before)) * 300 + (gap ? 0.3 * ctx.dt : 0);
+      const kd = st.kingdoms[f.owner], ks = st.kingdoms[s.controller];
+      if (kd) kd.stats.lost += kills;
+      if (ks) ks.stats.killed += kills;
+      pendingCas.set(f.id, (pendingCas.get(f.id) ?? 0) + kills);
+      f.lastCombat = st.minute;
+      ctx.combatThisStep.add(f.id);
+      pushFx({ kind: "arrows", x0: px, y0: py, x1: f.x, y1: f.y, r: Math.max(0.01, footprint(f)[0] / 3), n: Math.min(30, 4 + Math.round(Math.sqrt(shooters) * 0.5)), owner: s.controller, hit: true });
+      if (gap) pushFx({ kind: "stone", x0: sq!.x, y0: sq!.y, x1: sq!.x, y1: sq!.y, r: 0.01, n: 4, owner: s.controller, hit: true });
+      break;
+    }
+  }
+}
+
 function melee(ctx: Ctx, a: Formation, d: Formation, splitN: number): void {
   const st = ctx.st, dt = ctx.dt;
   const dir = Math.atan2(a.y - d.y, a.x - d.x); // from defender to attacker
@@ -546,6 +705,16 @@ function melee(ctx: Ctx, a: Formation, d: Formation, splitN: number): void {
   if (d.routing && cav) kills *= 2.5;
   kills = Math.min(kills, d.men);
   inflict(ctx, a, d, kills, side);
+  // a wider line wraps around the ends of a narrower one and fights its flanks too
+  const wrapW = side === "front" && d.shape !== "square" && !d.routing ? wA - wD * 1.15 : 0;
+  if (wrapW > 0 && d.men > 0) {
+    const wrapMen = Math.min((a.men / splitN) * (wrapW / wA) * 0.5, ((dD * 1000) / spacing) * 4);
+    const flankKills = Math.min(d.men, wrapMen * 0.008 * (atk / def) * (sd.front / sd.flank) * 1.6 * dt);
+    inflict(ctx, a, d, flankKills, "flank");
+    d.morale -= 0.5 * dt * Math.min(1, wrapW / Math.max(0.01, wD)) * (1.3 - discipline(d, cd));
+    sideCount.set(d.id, (sideCount.get(d.id) ?? 0) | 2);
+    enveloping.set(a.id, { target: d.id, t: st.minute });
+  }
   // the attacker also takes a share of counter-blows depending on the defender's weapons vs cavalry
   if (antiCavPunish > 1) {
     const extra = Math.min(a.men, engaged * 0.004 * (antiCavPunish - 1) * proficiency(d) * dt);
@@ -560,23 +729,25 @@ function melee(ctx: Ctx, a: Formation, d: Formation, splitN: number): void {
 }
 
 const sideCount = new Map<number, number>();
+/** Formations whose wings are curling around an enemy this minute (the map bends their files). */
+export const enveloping = new Map<number, { target: number; t: number }>();
 
 /** Applies casualties, records statistics and morale shock. */
-function inflict(ctx: Ctx, a: Formation, d: Formation, kills: number, _side: string, shock = 1): void {
+function inflict(ctx: Ctx, a: Formation, d: Formation, kills: number, _side: string, shock = 1, credit = true): void {
   if (kills <= 0) return;
   const st = ctx.st;
   const before = d.men;
   const surgeons = st.kingdoms[d.owner].tech.includes("surgeons") ? 0.8 : 1;
   const dead = Math.min(d.men, kills);
   d.men -= dead;
-  a.kills += dead;
+  if (credit) a.kills += dead;
   // guns are lost as crews die
   if (d.guns > 0 && d.gunType) {
     const crewNeed = d.guns * ({ cannon: 8, catapult: 10, trebuchet: 20 } as const)[d.gunType];
     if (d.men < crewNeed * 0.5) d.guns = Math.max(0, Math.ceil(d.men / (crewNeed / d.guns) * 2));
   }
   const ka = st.kingdoms[a.owner], kd = st.kingdoms[d.owner];
-  if (ka) ka.stats.killed += dead;
+  if (ka && credit) ka.stats.killed += dead;
   if (kd) kd.stats.lost += dead * surgeons;
   const frac = dead / Math.max(1, before);
   d.morale -= frac * 420 * shock * (1.3 - discipline(d, ctx.cmd.get(d.id))) * cmdMod(ctx.cmd.get(d.id), "morale");
@@ -588,16 +759,14 @@ const pendingCas = new Map<number, number>();
 function shoot(ctx: Ctx, f: Formation): void {
   if (f.fire === "hold" || f.ammo <= 0 || f.routing || f.order.type === "retreat") return;
   if (f.path && f.guns > 0) return; // guns cannot fire on the move
-  const st = ctx.st, world = ctx.world, dt = ctx.dt;
+  const st = ctx.st, dt = ctx.dt;
   const k = st.kingdoms[f.owner];
   const gun = f.guns > 0 && f.gunType ? GUNS[f.gunType] : null;
   const w = WEAPONS[f.kit.weapon];
-  let range = gun ? gun.range : w.range;
-  if (!gun && f.kit.weapon === "bow" && k.tech.includes("yew")) range *= 1.15;
-  if (!gun && f.kit.weapon === "handgun" && k.tech.includes("arquebus")) range *= 1.2;
-  const myH = world.heightM(f.x, f.y);
-  range *= 1 + clamp((myH - world.heightM(f.x + Math.cos(f.facing) * range, f.y + Math.sin(f.facing) * range)) / 250, 0, 0.3);
+  const range = fireRange(ctx, f);
   const weather = WEATHER_INFO[weatherAt(st.weatherSeed, f.x, f.y, st.minute)];
+  if (f.barrage) { fireBarrage(ctx, f, range); return; }
+  const world = ctx.world;
   let target: Formation | null = null;
   if (f.fire === "target" || f.fireTarget != null) {
     const t = f.fireTarget != null ? ctx.byId.get(f.fireTarget) : undefined;
@@ -648,33 +817,238 @@ function shoot(ctx: Ctx, f: Formation): void {
   if (b) b.ammoUsed[f.owner] = (b.ammoUsed[f.owner] ?? 0) + ammoUse;
   inflict(ctx, f, t, Math.min(t.men, kills), "front", shock);
   if (gun) t.morale -= gun.shock * 0.12 * dt;
+  pushFx({ kind: fxKind(f), x0: f.x, y0: f.y, x1: t.x, y1: t.y, r: Math.max(0.01, footprint(t)[0] / 2), n: volleySize(f), owner: f.owner, src: f.id, hit: kills > 0.5 });
+  provoke(ctx, t, f);
   ctx.combatThisStep.add(f.id); ctx.combatThisStep.add(t.id);
   f.lastCombat = t.lastCombat = st.minute;
 }
 
-function bombardWalls(ctx: Ctx, f: Formation, gun: (typeof GUNS)["cannon"], range: number): void {
+/** Guns under a siege or hold order with nothing to shoot at pound the nearest hostile wall, always at the same spot. */
+function bombardWalls(ctx: Ctx, f: Formation, _gun: (typeof GUNS)["cannon"], range: number): void {
   const st = ctx.st;
-  for (const s of st.settlements) {
-    if (Math.abs(s.x - f.x) > 2 || Math.abs(s.y - f.y) > 2) continue;
-    if (s.wallHp <= 0 || !atWar(st, f.owner, s.controller)) continue;
-    if (Math.hypot(s.x - f.x, s.y - f.y) > range + 0.6) continue;
-    const siegeTrait = ctx.cmd.get(f.id)?.traits.includes("siege") ? 1.3 : 1;
-    const mult = st.kingdoms[s.controller]?.tech.includes("starFort") ? 0.7 : 1;
-    // town walls are thick: a battery of four guns needs a day or two to open a breach
-    s.wallHp = Math.max(0, s.wallHp - f.guns * gun.rate * gun.wall * ctx.dt * siegeTrait * mult * 0.12);
-    f.ammo = Math.max(0, f.ammo - (f.guns * gun.rate * ctx.dt) / 10);
+  for (const id of settlementGrid(st).get(Math.floor(f.x / 10) * 4096 + Math.floor(f.y / 10)) ?? []) {
+    const s = st.settlements[id];
+    if (!townWalledAndHostile(ctx, s, f.owner) || Math.hypot(s.x - f.x, s.y - f.y) > range + 2) continue;
+    const wl = townWall(ctx.world, s);
+    let bj = -1, bd = range;
+    for (let j = 0; j < wl.pts.length; j++) {
+      const [ax, ay] = wl.pts[j], [bx, by] = wl.pts[(j + 1) % wl.pts.length];
+      const d = Math.hypot((ax + bx) / 2 - f.x, (ay + by) / 2 - f.y);
+      if (d < bd && (s.wallDmg?.[j] ?? 0) < 1) { bd = d; bj = j; }
+    }
+    if (bj < 0) continue;
+    const [ax, ay] = wl.pts[bj], [bx, by] = wl.pts[(bj + 1) % wl.pts.length];
+    gunShots(ctx, f, (ax + bx) / 2, (ay + by) / 2, 0.01, null);
     return;
   }
   for (const s of st.structures) {
-    if (Math.abs(s.x - f.x) > 8 || Math.abs(s.y - f.y) > 8) continue;
+    if (s.type !== "palisade" && s.type !== "stoneWall") continue;
     if (s.hp <= 0 || s.progress < 1 || !atWar(st, f.owner, s.owner)) continue;
-    const cx = (s.x + s.x2) / 2, cy = (s.y + s.y2) / 2;
-    if (Math.hypot(cx - f.x, cy - f.y) > range) continue;
-    s.hp -= f.guns * gun.rate * gun.wall * ctx.dt;
-    f.ammo = Math.max(0, f.ammo - (f.guns * gun.rate * ctx.dt) / 10);
+    if (distSeg(f.x, f.y, s.x, s.y, s.x2, s.y2) > range) continue;
+    const l2 = (s.x2 - s.x) ** 2 + (s.y2 - s.y) ** 2 || 1e-9;
+    const u = clamp(((f.x - s.x) * (s.x2 - s.x) + (f.y - s.y) * (s.y2 - s.y)) / l2, 0, 1);
+    gunShots(ctx, f, s.x + (s.x2 - s.x) * u, s.y + (s.y2 - s.y) * u, 0.01, null);
     return;
   }
 }
+
+function townWalledAndHostile(ctx: Ctx, s: GameState["settlements"][number], owner: string): boolean {
+  return townWalled(s) && s.controller !== owner && (ctx.wars.has(owner + "|" + s.controller) || owner === "rebels");
+}
+
+// ---------------- area fire ----------------
+/** Effective range of a missile formation or battery, km (technology and height count). */
+export function fireRange(ctx: { st: GameState; world: World }, f: Formation): number {
+  const k = ctx.st.kingdoms[f.owner];
+  const gun = f.guns > 0 && f.gunType ? GUNS[f.gunType] : null;
+  const w = WEAPONS[f.kit.weapon];
+  let range = gun ? gun.range : w.range;
+  if (!gun && f.kit.weapon === "bow" && k?.tech.includes("yew")) range *= 1.15;
+  if (!gun && f.kit.weapon === "handgun" && k?.tech.includes("arquebus")) range *= 1.2;
+  const myH = ctx.world.heightM(f.x, f.y);
+  range *= 1 + clamp((myH - ctx.world.heightM(f.x + Math.cos(f.facing) * range, f.y + Math.sin(f.facing) * range)) / 250, 0, 0.3);
+  return range;
+}
+
+/**
+ * Size of the beaten zone: the more bows, the wider the rain of arrows; guns hit a small spot.
+ * Circle radius r, or a line len long and w wide (km).
+ */
+export function barrageSize(f: Formation): { r: number; len: number; w: number } {
+  if (f.guns > 0) return { r: Math.min(0.03, 0.008 + f.guns * 0.002), len: Math.min(0.08, 0.016 + f.guns * 0.008), w: 0.01 };
+  return { r: clamp(0.012 + Math.sqrt(f.men) * 0.0012, 0.015, 0.09), len: clamp(0.03 + f.men * 0.00006, 0.03, 0.35), w: 0.016 };
+}
+
+/** Whether a point lies in a formation's beaten zone. */
+export function inBarrage(f: Formation, x: number, y: number): boolean {
+  const b = f.barrage;
+  if (!b) return false;
+  const sz = barrageSize(f);
+  if (b.shape === "circle") return Math.hypot(x - b.x, y - b.y) <= sz.r;
+  const dx = x - b.x, dy = y - b.y, c = Math.cos(b.ang), s = Math.sin(b.ang);
+  return Math.abs(dx * c + dy * s) <= sz.len / 2 && Math.abs(-dx * s + dy * c) <= sz.w / 2;
+}
+
+/** Share of a formation's men standing inside the beaten zone (sampled over its footprint). */
+function shareInside(shooter: Formation, g: Formation): number {
+  const [w, d] = footprint(g);
+  const c = Math.cos(g.facing), s = Math.sin(g.facing);
+  let n = 0, tot = 0;
+  for (let i = 0; i < 5; i++)
+    for (let j = 0; j < 3; j++) {
+      const lx = ((j + 0.5) / 3 - 0.5) * d, ly = ((i + 0.5) / 5 - 0.5) * w;
+      tot++;
+      if (inBarrage(shooter, g.x + lx * c - ly * s, g.y + lx * s + ly * c)) n++;
+    }
+  return n / tot;
+}
+
+const shotAcc = new Map<number, number>();
+
+function fireBarrage(ctx: Ctx, f: Formation, range: number): void {
+  const st = ctx.st, dt = ctx.dt, b = f.barrage!;
+  const sz = barrageSize(f);
+  const dist = Math.hypot(b.x - f.x, b.y - f.y);
+  if (dist > range + (b.shape === "circle" ? sz.r : sz.w)) return;
+  const heading = Math.atan2(b.y - f.y, b.x - f.x);
+  if (Math.abs(angDiff(heading, f.facing)) > 0.5) { turnToward(f, heading, dt); return; }
+  const k = st.kingdoms[f.owner];
+  const gun = f.guns > 0 && f.gunType ? GUNS[f.gunType] : null;
+  const w = WEAPONS[f.kit.weapon];
+  const weather = WEATHER_INFO[weatherAt(st.weatherSeed, f.x, f.y, st.minute)];
+  const light = 0.5 + 0.5 * daylight(st.minute);
+  let shots: number, ammoUse: number;
+  if (gun) {
+    shots = f.guns * gun.rate * dt * (k.tech.includes("bronze") && f.gunType === "cannon" ? 1.2 : 1) * (f.gunType === "cannon" ? weather.powder : 1);
+    ammoUse = shots / 10;
+  } else {
+    shots = f.men * w.rate * dt * (f.kit.weapon === "handgun" ? weather.powder : 1) * weather.ranged;
+    ammoUse = shots * w.ammoPerShot;
+  }
+  if (ammoUse > f.ammo) { shots *= f.ammo / Math.max(1e-9, ammoUse); ammoUse = f.ammo; }
+  if (shots <= 0) return;
+  f.ammo -= ammoUse;
+  const bt = st.battles.find((x) => x.id === f.battleId);
+  if (bt) bt.ammoUsed[f.owner] = (bt.ammoUsed[f.owner] ?? 0) + ammoUse;
+  const area = b.shape === "circle" ? Math.PI * sz.r * sz.r : sz.len * sz.w;
+  const reach = (b.shape === "circle" ? sz.r : sz.len / 2) + 0.3;
+  near(ctx, b.x, b.y, reach, (g) => {
+    if (g.id === f.id || g.embarked != null || g.base != null && settlementCover(ctx, g) > 1) return;
+    const share = shareInside(f, g);
+    if (share <= 0) return;
+    const menIn = g.men * share;
+    const tT = ctx.world.terrainAt(g.x, g.y);
+    const cover = (tT === T.DenseForest ? 0.45 : tT === T.LightForest ? 0.7 : 1) * (1 - g.dugIn * 0.3) / wallCover(ctx, g, f.x, f.y);
+    let kills: number;
+    if (gun) {
+      const occupancy = Math.min(1, (menIn * 1.8e-6) / area);
+      kills = shots * gun.dmg * 1.1 * occupancy * proficiency(f) * cover * light * SHAPES[g.shape].ranged;
+    } else {
+      const facing = Math.abs(angDiff(Math.atan2(f.y - g.y, f.x - g.x), g.facing)) < 1;
+      const shield = g.kit.shield && facing ? (g.shape === "shieldWall" ? 0.35 : 0.6) : 1;
+      const armour = ARMOUR_VALUE[g.kit.armour] + (g.kit.helmet ? 0.08 : 0);
+      const p = Math.min(1, (menIn * 5e-7) / area);
+      kills = shots * p * 0.16 * w.dmg * (1 - armour * (1 - w.pen)) * shield * cover * proficiency(f) * f.quality * light;
+    }
+    kills = Math.min(kills, menIn);
+    if (kills <= 0) return;
+    const friendly = !isHostile(ctx, f, g);
+    inflict(ctx, f, g, kills, "front", gun ? gun.shock : w.shock, !friendly);
+    ctx.combatThisStep.add(g.id);
+    g.lastCombat = st.minute;
+    if (!friendly) { ctx.combatThisStep.add(f.id); f.lastCombat = st.minute; provoke(ctx, g, f); }
+    else if (g.owner === st.player && rngOnce(ctx, g.id)) note(st, 2, "military", `${g.name} is being hit by the fire of ${f.name}!`, g.x, g.y);
+  });
+  if (gun) gunShots(ctx, f, b.x, b.y, b.shape === "circle" ? sz.r : sz.len / 2, b.shape === "line" ? b.ang : null);
+  else pushFx({ kind: fxKind(f), x0: f.x, y0: f.y, x1: b.x, y1: b.y, r: b.shape === "circle" ? sz.r : sz.len / 2, n: volleySize(f), owner: f.owner, src: f.id, ang: b.shape === "line" ? b.ang : undefined });
+}
+
+const warned = new Map<number, number>();
+function rngOnce(ctx: Ctx, id: number): boolean {
+  const last = warned.get(id) ?? -1e9;
+  if (ctx.st.minute - last < 30) return false;
+  warned.set(id, ctx.st.minute);
+  return true;
+}
+
+/**
+ * Single gun shots (a few a minute) landing in a spot: each one may strike a wall stretch there.
+ * Several hits on the same stretch knock a hole in it.
+ */
+function gunShots(ctx: Ctx, f: Formation, x: number, y: number, r: number, ang: number | null): void {
+  const st = ctx.st, gun = f.guns > 0 && f.gunType ? GUNS[f.gunType] : null;
+  if (!gun || f.ammo <= 0) return;
+  const k = st.kingdoms[f.owner];
+  let acc = (shotAcc.get(f.id) ?? 0) + f.guns * gun.rate * ctx.dt * (k?.tech.includes("bronze") && f.gunType === "cannon" ? 1.2 : 1);
+  const siege = ctx.cmd.get(f.id)?.traits.includes("siege") ? 1.3 : 1;
+  for (; acc >= 1; acc--) {
+    // where this ball lands: scattered over the area
+    let px: number, py: number;
+    const u = ctx.rng.next() * 2 - 1, v = ctx.rng.next() * 2 - 1;
+    if (ang == null) { const a = ctx.rng.next() * Math.PI * 2, d = Math.sqrt(ctx.rng.next()) * r; px = x + Math.cos(a) * d; py = y + Math.sin(a) * d; }
+    else { px = x + Math.cos(ang) * u * r + Math.sin(ang) * v * 0.004; py = y + Math.sin(ang) * u * r - Math.cos(ang) * v * 0.004; }
+    // extra scatter growing with distance
+    const spread = Math.hypot(px - f.x, py - f.y) * 0.012;
+    px += (ctx.rng.next() - 0.5) * spread; py += (ctx.rng.next() - 0.5) * spread;
+    const hit = strikeWall(ctx, f, px, py, gun, siege);
+    f.ammo = Math.max(0, f.ammo - 0.1);
+    pushFx({ kind: f.gunType === "cannon" ? "ball" : "stone", x0: f.x, y0: f.y, x1: px, y1: py, r: 0.004, n: 1, owner: f.owner, src: f.id, hit: hit !== "miss" });
+    if (hit === "breach") pushFx({ kind: "breach", x0: px, y0: py, x1: px, y1: py, r: 0.012, n: 1, owner: f.owner });
+  }
+  shotAcc.set(f.id, acc);
+}
+
+/** A ball landing at (x, y) hits a wall stretch within a few metres. */
+function strikeWall(ctx: Ctx, f: Formation, x: number, y: number, gun: (typeof GUNS)["cannon"], siege: number): "miss" | "hit" | "breach" {
+  const st = ctx.st;
+  for (const id of settlementGrid(st).get(Math.floor(x / 10) * 4096 + Math.floor(y / 10)) ?? []) {
+    const s = st.settlements[id];
+    if (!townWalledAndHostile(ctx, s, f.owner) || Math.hypot(s.x - x, s.y - y) > 2.5) continue;
+    const wl = townWall(ctx.world, s);
+    for (let j = 0; j < wl.pts.length; j++) {
+      const [ax, ay] = wl.pts[j], [bx, by] = wl.pts[(j + 1) % wl.pts.length];
+      if (distSeg(x, y, ax, ay, bx, by) > 0.008) continue;
+      const star = st.kingdoms[s.controller]?.tech.includes("starFort") ?? false;
+      const amt = hitPerShot(s.fort, f.gunType ?? "cannon", star) * siege * (gun.wall / 6);
+      const opened = damageTownWall(ctx.world, s, j, amt);
+      if (opened) {
+        note(st, 3, "war", `The guns of ${st.kingdoms[f.owner]?.name ?? f.owner} have opened a breach in the walls of ${s.name}.`, x, y);
+        return "breach";
+      }
+      return "hit";
+    }
+  }
+  for (const w of st.structures) {
+    if ((w.type !== "palisade" && w.type !== "stoneWall") || w.hp <= 0 || w.progress < 1 || w.owner === f.owner) continue;
+    if (Math.abs(w.x - x) > 7 && Math.abs(w.x2 - x) > 7) continue;
+    if (distSeg(x, y, w.x, w.y, w.x2, w.y2) > 0.008) continue;
+    const l2 = (w.x2 - w.x) ** 2 + (w.y2 - w.y) ** 2 || 1e-9;
+    const u = clamp(((x - w.x) * (w.x2 - w.x) + (y - w.y) * (w.y2 - w.y)) / l2, 0, 1);
+    const amt = hitPerShot(w.type === "palisade" ? 1 : 2, f.gunType ?? "cannon", false) * siege * (gun.wall / 6);
+    if (damageBuiltWall(w, u, amt)) {
+      if (w.owner === st.player || f.owner === st.player) note(st, 2, "war", `A hole has been knocked in the ${w.type === "stoneWall" ? "stone wall" : "palisade"}.`, x, y);
+      return "breach";
+    }
+    return "hit";
+  }
+  return "miss";
+}
+
+/** An AI formation under fire that is free to act goes for the shooters. */
+function provoke(ctx: Ctx, t: Formation, by: Formation): void {
+  if (t.owner === ctx.st.player || t.routing || isRanged(t.role) || t.base != null) return;
+  if (!["hold", "defend", "move", "patrol", "fortify", "guard"].includes(t.order.type)) return;
+  if (t.lastCombat === ctx.st.minute && ctx.combatThisStep.has(t.id) && t.order.type !== "move") { /* may be in melee: checked by caller via contact */ }
+  if (Math.hypot(by.x - t.x, by.y - t.y) > 1.2 || t.men < by.men * 0.4) return;
+  t.order = { type: isCavalry(t.role) ? "charge" : "attack", target: by.id };
+  t.path = null;
+}
+
+function fxKind(f: Formation): FxKind {
+  if (f.guns > 0) return f.gunType === "cannon" ? "ball" : "stone";
+  return f.kit.weapon === "crossbow" ? "bolts" : f.kit.weapon === "handgun" ? "bullets" : "arrows";
+}
+const volleySize = (f: Formation): number => (f.guns > 0 ? f.guns : clamp(Math.round(Math.sqrt(f.men) * 0.9), 3, 45));
 
 // ---------------- morale ----------------
 export function moraleCap(f: Formation): number {

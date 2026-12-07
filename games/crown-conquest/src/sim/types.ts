@@ -135,6 +135,8 @@ export interface Settlement {
   stormBy?: string | null; // a storm of the walls has been ordered by this realm
   stormUntil?: number;
   parleyAt?: number; // day a surrender was last demanded
+  /** Damage per stretch of town wall (0..1+); 1 or more is an open hole. */
+  wallDmg?: number[];
 }
 
 export type OrderType =
@@ -178,6 +180,8 @@ export interface Formation {
   order: Order;
   path: [number, number][] | null;
   fire: "atWill" | "hold" | "target";
+  /** Area fire: arrows or shot rain on this circle or line until the order changes or ammunition runs out. */
+  barrage?: Barrage | null;
   fireTarget: number | null;
   drilling: boolean;
   routing: boolean;
@@ -197,6 +201,8 @@ export interface Formation {
 }
 
 export type Trait = "defensive" | "cavalry" | "strategist" | "logistics" | "siege" | "inspiring" | "reckless" | "cautious";
+
+export interface Barrage { x: number; y: number; shape: "circle" | "line"; ang: number }
 
 export interface Commander {
   id: number;
@@ -223,6 +229,8 @@ export interface Structure {
   maxHp: number;
   progress: number; // 0..1
   labour: number; // worker-days still required
+  /** Damaged spots along a wall: [position 0..1 along it, damage]; damage 1 or more is a hole. */
+  holes?: [number, number][];
 }
 export type StructureType = "palisade" | "stoneWall" | "gate" | "watchtower" | "tower" | "fort" | "castle" | "trench" | "depot" | "camp" | "barracks" | "trainingGround" | "bridge" | "port" | "shipyard";
 

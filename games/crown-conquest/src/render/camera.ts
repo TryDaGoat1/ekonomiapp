@@ -1,14 +1,8 @@
-// View transform between map kilometres and screen pixels (CSS px), with the rules for
-// how far you may zoom and pan, smooth fly-to and the glide after a flick.
-//
-// Rules:
-// - Zoomed fully out, the whole map is visible with room around its frame.
-// - Zoomed in, you may pan past the frame, but the screen centre always stays on the map,
-//   so part of the map is always in view.
+// View transform between world kilometres and screen pixels (CSS px).
 
 export interface ZoomStop { name: string; scale: number }
 
-/** Named zoom levels shown on the zoom bar (px per km). The first is replaced by "whole map". */
+/** Named zoom levels on the zoom bar (px per km). "Europe" is the whole map, whatever the screen. */
 export const ZOOM_STOPS: ZoomStop[] = [
   { name: "Europe", scale: 0 },
   { name: "Lands", scale: 0.8 },
@@ -25,22 +19,10 @@ export class Camera {
   scale = 0.3; // px per km
   w = 800; // viewport in CSS px
   h = 600;
+  minScale = 0.12;
   maxScale = 8000;
   worldW = 3700;
   worldH = 3300;
-  /** Empty screen kept around the map when it is fitted (fraction of the screen). */
-  fitMargin = 0.08;
-  /** Insets (CSS px) covered by interface, so "fit" centres the map in the free area. */
-  inset = { top: 0, right: 0, bottom: 0, left: 0 };
-
-  /** Scale at which the whole map fits the free area with a margin. */
-  fitScale(): number {
-    const w = Math.max(80, this.w - this.inset.left - this.inset.right), h = Math.max(80, this.h - this.inset.top - this.inset.bottom);
-    return Math.min(w / this.worldW, h / this.worldH) * (1 - this.fitMargin * 2);
-  }
-
-  /** Lowest zoom: a little below the fit, so the frame and the table around it show. */
-  get minScale(): number { return this.fitScale() * 0.85; }
 
   toScreen(x: number, y: number): [number, number] {
     return [(x - this.x) * this.scale + this.w / 2, (y - this.y) * this.scale + this.h / 2];
@@ -62,7 +44,7 @@ export class Camera {
     this.clamp();
   }
 
-  /** Zoom by a factor, keeping the map point under (sx, sy) where it is. */
+  /** Zoom by factor around a screen point. */
   zoomAt(sx: number, sy: number, factor: number): void {
     const [wx, wy] = this.toWorld(sx, sy);
     this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale * factor));
@@ -71,95 +53,70 @@ export class Camera {
     this.clamp();
   }
 
+  /**
+   * Keeps the view on the map. Fully zoomed out the whole map is visible inside a frame;
+   * closer in, the map edge is never passed. If the map is narrower than the screen it is centred.
+   */
   clamp(): void {
+    this.minScale = Math.min(this.w / this.worldW, this.h / this.worldH) * 0.94;
     this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale));
-    this.x = Math.max(0, Math.min(this.worldW, this.x));
-    this.y = Math.max(0, Math.min(this.worldH, this.y));
+    const hw = this.w / 2 / this.scale, hh = this.h / 2 / this.scale;
+    this.x = hw * 2 >= this.worldW ? this.worldW / 2 : Math.max(hw, Math.min(this.worldW - hw, this.x));
+    this.y = hh * 2 >= this.worldH ? this.worldH / 2 : Math.max(hh, Math.min(this.worldH - hh, this.y));
   }
 
-  /** Camera position that shows the whole map centred in the free area. */
-  fitView(): { x: number; y: number; scale: number } {
-    const s = this.fitScale();
-    const ox = (this.inset.left - this.inset.right) / 2, oy = (this.inset.top - this.inset.bottom) / 2;
-    return { x: this.worldW / 2 - ox / s, y: this.worldH / 2 - oy / s, scale: s };
+  /** The zoom levels with "Europe" set to the whole-map zoom of this screen. */
+  stops(): ZoomStop[] {
+    return ZOOM_STOPS.map((z, i) => ({ name: z.name, scale: i === 0 ? this.minScale : Math.max(this.minScale, z.scale) }));
   }
-
-  // ---- position on the zoom bar: 0 = fully out, 1 = fully in (logarithmic) ----
+  /** Position of a zoom on the bar, 0 (whole map) .. 1 (ground), even in log space. */
   zoomT(scale = this.scale): number {
-    return (Math.log(scale) - Math.log(this.minScale)) / (Math.log(this.maxScale) - Math.log(this.minScale));
+    return Math.log(scale / this.minScale) / Math.log(this.maxScale / this.minScale);
   }
   scaleAtT(t: number): number {
-    return Math.exp(Math.log(this.minScale) + Math.max(0, Math.min(1, t)) * (Math.log(this.maxScale) - Math.log(this.minScale)));
-  }
-  stops(): ZoomStop[] {
-    return ZOOM_STOPS.map((s, i) => (i === 0 ? { name: s.name, scale: this.fitScale() } : s));
+    return this.minScale * Math.pow(this.maxScale / this.minScale, Math.min(1, Math.max(0, t)));
   }
   /** Name of the nearest zoom level. */
   levelName(): string {
     let best = ZOOM_STOPS[0].name, bd = Infinity;
-    for (const s of this.stops()) { const d = Math.abs(Math.log(s.scale / this.scale)); if (d < bd) { bd = d; best = s.name; } }
+    for (const z of this.stops()) { const d = Math.abs(Math.log(z.scale / this.scale)); if (d < bd) { bd = d; best = z.name; } }
     return best;
   }
 
-  // ---- animation: fly-to and glide ----
+  // smooth fly-to
   private anim: { x: number; y: number; s: number; t0: number; ms: number; fx: number; fy: number; fs: number } | null = null;
-  private glide: { vx: number; vy: number; t: number } | null = null;
-
-  flyTo(x: number, y: number, scale = this.scale, ms = 380): void {
-    this.glide = null;
+  flyTo(x: number, y: number, scale = this.scale, ms = 450): void {
     this.anim = { x, y, s: Math.min(this.maxScale, Math.max(this.minScale, scale)), t0: performance.now(), ms, fx: this.x, fy: this.y, fs: this.scale };
+    this.anchor = null;
   }
-
-  /** Zoom by a factor around a screen point, animated. */
+  /** Zoom by a factor around a screen point, animated; the point under it stays put. */
   flyZoomAt(sx: number, sy: number, factor: number, ms = 260): void {
-    const s = Math.min(this.maxScale, Math.max(this.minScale, this.scale * factor));
+    const base = this.anim ? this.anim.s : this.scale; // repeated presses add up
+    const s = Math.min(this.maxScale, Math.max(this.minScale, base * factor));
     const [wx, wy] = this.toWorld(sx, sy);
     this.flyTo(wx - (sx - this.w / 2) / s, wy - (sy - this.h / 2) / s, s, ms);
+    this.anchor = { wx, wy, sx, sy };
   }
-
-  /** Keeps moving after a flick; velocity in px per ms. */
-  startGlide(vx: number, vy: number): void {
-    if (Math.hypot(vx, vy) < 0.15) return;
-    this.anim = null;
-    this.glide = { vx, vy, t: performance.now() };
-  }
-
-  /** Advances animations. Returns true while something moved. */
+  private anchor: { wx: number; wy: number; sx: number; sy: number } | null = null;
+  /** Returns true while animating. */
   update(now: number): boolean {
     const a = this.anim;
-    if (a) {
-      const t = Math.min(1, (now - a.t0) / a.ms);
-      const e = 1 - Math.pow(1 - t, 3);
-      // interpolate zoom in log space and position so the motion looks even
-      this.scale = Math.exp(Math.log(a.fs) + (Math.log(a.s) - Math.log(a.fs)) * e);
+    if (!a) return false;
+    const t = Math.min(1, (now - a.t0) / a.ms);
+    const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    this.scale = Math.exp(Math.log(a.fs) + (Math.log(a.s) - Math.log(a.fs)) * e);
+    if (this.anchor) {
+      // zooming at a point: that point stays under the pointer the whole way
+      const c = this.anchor;
+      this.x = c.wx - (c.sx - this.w / 2) / this.scale;
+      this.y = c.wy - (c.sy - this.h / 2) / this.scale;
+    } else {
       this.x = a.fx + (a.x - a.fx) * e;
       this.y = a.fy + (a.y - a.fy) * e;
-      this.clamp();
-      if (t >= 1) this.anim = null;
-      return true;
     }
-    const g = this.glide;
-    if (g) {
-      const dt = Math.min(50, now - g.t);
-      g.t = now;
-      this.pan(g.vx * dt, g.vy * dt);
-      const decay = Math.pow(0.994, dt);
-      g.vx *= decay; g.vy *= decay;
-      if (Math.hypot(g.vx, g.vy) < 0.02) this.glide = null;
-      return true;
-    }
-    return false;
+    this.clamp();
+    if (t >= 1) { this.anim = null; this.anchor = null; }
+    return true;
   }
-
-  stop(): void { this.anim = null; this.glide = null; }
-  get moving(): boolean { return !!this.anim || !!this.glide; }
-}
-
-/** A round length for a scale bar about `px` pixels long: [km, label]. */
-export function scaleBar(scale: number, px = 110): [number, string] {
-  const km = px / scale;
-  const p = Math.pow(10, Math.floor(Math.log10(km)));
-  const n = km / p >= 5 ? 5 : km / p >= 2 ? 2 : 1;
-  const v = n * p;
-  return [v, v >= 1 ? `${v} km` : `${Math.round(v * 1000)} m`];
+  stopAnim(): void { this.anim = null; this.anchor = null; }
 }

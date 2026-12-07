@@ -1,6 +1,7 @@
 // Context panel for the current selection: formations (with the order bar), settlements, fleets,
 // battles and intelligence sightings.
 
+import { breached } from "../sim/walls";
 import { fmtAge } from "../core/calendar";
 import { fmt, pct } from "../core/format";
 import { ROLE_INFO, SHAPES, WEAPONS, isCavalry, isRanged, type Shape } from "../data/units";
@@ -66,7 +67,23 @@ function orderBar(g: Game, own: boolean): string {
   const btn = (id: string) => { const o = ORDERS.find((x) => x.id === id)!; return `<button class="btn ${armed === o.id ? "armed" : ""}" data-act="order" data-arg="${o.id}" data-tip="${esc(o.tip)}${o.key ? ` (${o.key})` : ""}">${icon(o.icon, 17)}<span>${o.name}</span></button>`; };
   return `<div class="ogroups">${ORDER_GROUPS.filter((gr) => !gr.extra || more).map((gr) => `<div class="og"><span class="ogl">${gr.name}</span><div class="orders">${gr.ids.map(btn).join("")}</div></div>`).join("")}
     <button class="btn small ghost" data-act="ctxMore">${icon(more ? "up" : "down", 13)} ${more ? "Fewer orders" : "More orders"}</button></div>
+  ${shootBar(g)}
   ${armed ? `<div class="armed-msg">${icon("target", 14)} ${armed === "patrol" ? `Tap waypoints on the map (${g.armed?.kind === "patrol" ? g.armed.pts.length : 0} set), then press Patrol again.` : "Now tap the target on the map. Escape cancels."}</div>` : ""}`;
+}
+
+/** Area fire for archers, crossbowmen, handgunners and guns: choose circle or line, then place it on the map. */
+function shootBar(g: Game): string {
+  const fs = g.selectedFormations().filter((f) => isRanged(f.role));
+  if (!fs.length) return "";
+  const aiming = g.armed?.kind === "shoot" ? g.armed.shape : null;
+  const firing = fs.some((f) => f.barrage);
+  const guns = fs.some((f) => f.guns > 0);
+  return `<div class="og"><span class="ogl">Shoot</span><div class="orders">
+    <button class="btn ${aiming === "circle" ? "armed" : ""}" data-act="shoot" data-arg="circle" data-tip="Rain ${guns ? "shot" : "arrows"} on a circle you place on the map. More shooters cover a larger circle${guns ? "; guns hit a small spot hard and break walls" : ""}. Your own men in it are hit too.">${icon("target", 17)}<span>Circle</span></button>
+    <button class="btn ${aiming === "line" ? "armed" : ""}" data-act="shoot" data-arg="line" data-tip="Shoot along a line facing your shooters, e.g. the front of an enemy formation.">${icon("move", 17)}<span>Line</span></button>
+    ${firing ? `<button class="btn" data-act="shootStop" data-tip="Stop the area fire; they shoot at will again.">${icon("close", 17)}<span>Stop</span></button>` : ""}
+  </div></div>
+  ${aiming ? `<div class="armed-msg">${icon("target", 14)} Place the red ${aiming} on the map${guns ? " (on a wall to breach it)" : ""}. Escape cancels.</div>` : ""}`;
 }
 
 /** Labelled bar with a value, 0..max. */
@@ -179,7 +196,7 @@ function settlementCtx(g: Game, id: number): string {
 function siegeBox(g: Game, s: import("../sim/types").Settlement): string {
   const st = g.st, me = st.player;
   const walls = s.wallMax > 0 && s.wallHp > 0;
-  const breach = s.wallHp < s.wallMax * 0.35;
+  const breach = breached(s);
   if (s.siegeBy !== me) {
     return `<p class="note">${walls ? `Its walls keep your troops out. Lay siege (Siege order or right-click with formations selected), then starve the garrison, bombard the walls with catapults, trebuchets or cannon, or storm them with siege kits.` : `No standing walls: march in with the Siege order and the town falls once the garrison is beaten.`}</p>`;
   }
@@ -247,6 +264,8 @@ export const contextActions: Record<string, Action> = {
     const s = g.st.settlements[Number(a)]; if (!s) return;
     confirmBox("Burn the town", `Burn ${esc(s.name)} to the ground? It is plundered first; then walls and houses are destroyed and most people are gone. Every realm will think less of you.`, "Burn it", () => { const r = burn(g.st, s, g.st.player); if (r) g.note(r, 2); g.map.dirty = true; g.ui.contextDirty = true; }, true);
   },
+  shoot: (g, a) => { g.armed = g.armed?.kind === "shoot" && g.armed.shape === a ? null : { kind: "shoot", shape: a === "line" ? "line" : "circle" }; if (!g.armed) g.view.aim = null; },
+  shootStop: (g) => { for (const f of sel(g)) f.barrage = null; g.map.dirty = true; },
   ctxMore: (g) => { g.ui.form["ctx.more"] = g.ui.form["ctx.more"] === "1" ? "" : "1"; },
   ctxDet: (g) => { g.ui.form["ctx.det"] = g.ui.form["ctx.det"] === "1" ? "" : "1"; },
   deselect: (g) => { g.select([]); g.view.settlement = null; g.view.fleet = null; g.ui.input.ghost = null; g.armed = null; },

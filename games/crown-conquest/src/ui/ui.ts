@@ -39,6 +39,8 @@ export class UI {
   readonly tutorial: Tutorial;
   private actions: Record<string, Action>;
   topExpanded = false;
+  private zoombar: HTMLElement;
+  private zoomKey = "";
   private holding = false;
 
   constructor(readonly g: Game) {
@@ -53,7 +55,27 @@ export class UI {
     this.modes = el("div", "modes");
     this.weather = el("div", "weather-chip");
     this.bnav = el("nav", "bottomnav");
-    const zoom = el("div", "zoom", `<button class="btn icon" data-act="zoomIn" aria-label="Zoom in">${icon("plus")}</button><button class="btn icon" data-act="zoomOut" aria-label="Zoom out">${icon("minus")}</button>`);
+    const zoom = el("div", "zoom", `<button class="btn icon" data-act="zoomOut" aria-label="Zoom out" data-tip="Zoom out (−)">${icon("minus")}</button>`
+      + `<div class="ztrack" aria-label="Zoom level"><div class="zrail"></div>${g.map.cam.stops().map((z, i) => `<button class="zstop" data-act="zoomStop" data-arg="${i}" aria-label="${z.name}"><i></i><span>${z.name}</span></button>`).join("")}<div class="zthumb"></div></div>`
+      + `<button class="btn icon" data-act="zoomIn" aria-label="Zoom in" data-tip="Zoom in (+)">${icon("plus")}</button>`);
+    this.zoombar = zoom;
+    // drag along the bar to zoom continuously
+    const track = $(".ztrack", zoom);
+    const fromTrack = (e: PointerEvent) => {
+      const r = track.getBoundingClientRect(), c = g.map.cam;
+      c.stopAnim();
+      c.zoomAt(c.w / 2, c.h / 2, c.scaleAtT((e.clientX - r.left) / r.width) / c.scale);
+      g.map.dirty = true;
+    };
+    track.addEventListener("pointerdown", (e) => {
+      if ((e.target as HTMLElement).closest(".zstop")) return; // a level: fly there on click
+      track.setPointerCapture(e.pointerId);
+      fromTrack(e);
+      const mv = (ev: PointerEvent) => fromTrack(ev);
+      const upf = () => { track.removeEventListener("pointermove", mv); track.removeEventListener("pointerup", upf); };
+      track.addEventListener("pointermove", mv);
+      track.addEventListener("pointerup", upf);
+    });
     const fab = el("div", "fab mobile-only", `<button class="btn icon" data-act="boxMode" aria-label="Box select" data-tip="Box select">${icon("select")}</button><button class="btn icon" data-act="zoomIn" aria-label="Zoom in">${icon("plus")}</button><button class="btn icon" data-act="zoomOut" aria-label="Zoom out">${icon("minus")}</button>`);
     root.append(this.top, this.nav, this.panel, this.context, this.modes, zoom, fab, this.weather, this.toasts, this.bnav);
     this.actions = { ...sectionActions, ...contextActions, ...this.shellActions() };
@@ -87,8 +109,9 @@ export class UI {
       speed: (g, a) => g.setSpeed(Number(a) as 0 | 1 | 2 | 3),
       pause: (g) => g.togglePause(),
       mode: (g, a) => { g.map.mode = a as typeof g.map.mode; g.map.dirty = true; this.buildModes(); },
-      zoomIn: (g) => { g.map.cam.zoomAt(g.map.cam.w / 2, g.map.cam.h / 2, 1.6); g.map.dirty = true; },
-      zoomOut: (g) => { g.map.cam.zoomAt(g.map.cam.w / 2, g.map.cam.h / 2, 1 / 1.6); g.map.dirty = true; },
+      zoomIn: (g) => { g.map.cam.flyZoomAt(g.map.cam.w / 2, g.map.cam.h / 2, 2); g.map.dirty = true; },
+      zoomOut: (g) => { g.map.cam.flyZoomAt(g.map.cam.w / 2, g.map.cam.h / 2, 0.5); g.map.dirty = true; },
+      zoomStop: (g, arg) => { const c = g.map.cam, z = c.stops()[Number(arg)]; if (z) c.flyTo(Number(arg) === 0 ? c.worldW / 2 : c.x, Number(arg) === 0 ? c.worldH / 2 : c.y, z.scale, 500); g.map.dirty = true; },
       boxMode: (_g, _a, e) => { this.input.boxMode = !this.input.boxMode; e.classList.toggle("on", this.input.boxMode); },
       topExpand: () => { this.topExpanded = !this.topExpanded; this.top.classList.toggle("expanded", this.topExpanded); },
       more: () => this.openSection("more" as SectionId),
@@ -143,9 +166,9 @@ export class UI {
     if (k === " ") { e.preventDefault(); g.togglePause(); }
     else if (k === "1" && e.shiftKey) g.setSpeed(1);
     else if (["1", "2", "3", "4", "5", "6", "7", "8"].includes(k)) { g.map.mode = MAP_MODES[Number(k) - 1].id; g.map.dirty = true; this.buildModes(); }
-    else if (k === "+" || k === "=") { g.map.cam.zoomAt(g.map.cam.w / 2, g.map.cam.h / 2, 1.5); g.map.dirty = true; }
-    else if (k === "-") { g.map.cam.zoomAt(g.map.cam.w / 2, g.map.cam.h / 2, 1 / 1.5); g.map.dirty = true; }
-    else if (k === "Escape") { if (g.armed) { g.armed = null; g.view.placement = null; } else if (g.view.selected.size || g.view.settlement != null || g.view.fleet != null) { g.select([]); g.view.settlement = null; g.view.fleet = null; } else this.openSection(null); this.contextDirty = true; g.map.dirty = true; }
+    else if (k === "+" || k === "=") { g.map.cam.flyZoomAt(g.map.cam.w / 2, g.map.cam.h / 2, 2); g.map.dirty = true; }
+    else if (k === "-") { g.map.cam.flyZoomAt(g.map.cam.w / 2, g.map.cam.h / 2, 0.5); g.map.dirty = true; }
+    else if (k === "Escape") { if (g.armed) { g.armed = null; g.view.placement = null; g.view.aim = null; } else if (g.view.selected.size || g.view.settlement != null || g.view.fleet != null) { g.select([]); g.view.settlement = null; g.view.fleet = null; } else this.openSection(null); this.contextDirty = true; g.map.dirty = true; }
     else if (k === "F1") { e.preventDefault(); this.openSection("reports"); }
     else if (k === ">" || k === ".") g.setSpeed(Math.min(3, g.speed + 1) as 0 | 1 | 2 | 3);
     else if (k === "<" || k === ",") g.setSpeed(Math.max(0, g.speed - 1) as 0 | 1 | 2 | 3);
@@ -195,6 +218,16 @@ export class UI {
   }
 
   // ------------------------------------------------------------ refresh
+  /** Keeps the zoom bar's marker and level names in step with the camera; called every frame. */
+  updateZoombar(): void {
+    const c = this.g.map.cam, key = `${c.scale.toFixed(4)}|${c.minScale.toFixed(5)}`;
+    if (key === this.zoomKey) return;
+    this.zoomKey = key;
+    const stops = c.stops(), name = c.levelName();
+    $$(".zstop", this.zoombar).forEach((b, i) => { b.style.left = `${c.zoomT(stops[i].scale) * 100}%`; b.classList.toggle("on", stops[i].name === name); });
+    $(".zthumb", this.zoombar).style.left = `${c.zoomT() * 100}%`;
+  }
+
   tick(): void {
     if (this.holding) return;
     this.refreshTop();

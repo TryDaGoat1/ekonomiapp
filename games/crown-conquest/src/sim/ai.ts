@@ -1,6 +1,8 @@
 // Rule-based strategic and tactical AI. It obeys the same rules and fog of war as the player.
 
+import { breached } from "./walls";
 import { RECIPES, type EquipId, type ProdItem } from "../data/goods";
+import { KINGDOMS } from "../data/kingdoms";
 import { TECHS } from "../data/tech";
 import { GUNS, WEAPONS, isCavalry, isRanged, type Kit } from "../data/units";
 import { Rng } from "../core/rng";
@@ -14,6 +16,31 @@ import { addOrder, expandWorkshops, sellGoods, buyGoods, workshopCost } from "./
 import type { Formation, GameState, Kingdom, Settlement } from "./types";
 import { canSee } from "./vision";
 import { describeTerms, victorTerms } from "./war";
+
+/**
+ * Raiding tradition, 0..1: borderland, steppe, Slavic and Nordic realms live by the raid;
+ * settled, rich crowns send armies instead.
+ */
+const RAIDERS: Record<string, number> = {
+  scotland: 0.7, ireland: 0.8, denmark: 0.6, sweden: 0.7, novgorod: 0.8, muscovy: 0.8, lithuania: 0.8,
+  poland: 0.5, pomerania: 0.5, teutonic: 0.3, crimea: 1, horde: 1, serbia: 0.6, bosnia: 0.6, albania: 0.7,
+  wallachia: 0.8, moldavia: 0.8, aqqoyunlu: 0.8, karaman: 0.6, morocco: 0.5, tlemcen: 0.6, hafsid: 0.5, granada: 0.5,
+};
+const wealthOf = (id: string): number => KINGDOMS.find((d) => d.id === id)?.wealth ?? 0.8;
+
+/**
+ * How much a realm makes war by raiding rather than with its main army, 0.05..1.
+ * Rich realms with no raiding tradition rarely send raiders; poor raiding peoples often do.
+ */
+export function raidiness(k: Kingdom): number {
+  const culture = RAIDERS[k.id] ?? 0.15;
+  return Math.max(0.05, Math.min(1, culture * 1.2 - (wealthOf(k.id) - 0.6) * 0.5));
+}
+
+/** Size of the standing army a realm aims for, relative: rich realms field big armies, raiding peoples small ones. */
+export function armyScale(k: Kingdom): number {
+  return (0.75 + 0.35 * wealthOf(k.id)) * (1 - 0.3 * raidiness(k));
+}
 
 const PERS = {
   aggressive: { army: 1.4, tax: 14, war: 0.14 },
@@ -95,7 +122,7 @@ function army(st: GameState, world: World, k: Kingdom, rng: Rng): void {
   const war = anyWar(st, k.id);
   const inc = Math.max(500, monthlyIncome(k));
   const affordable = (inc * 0.45) / (1 * k.policy.wage + 0.25);
-  const target = Math.min(adults * 0.004 * p.army * (war ? 1.5 : 1) * (st.difficulty === "hard" ? 1.15 : st.difficulty === "easy" ? 0.85 : 1), affordable);
+  const target = Math.min(adults * 0.004 * p.army * armyScale(k) * (war ? 1.5 : 1) * (st.difficulty === "hard" ? 1.15 : st.difficulty === "easy" ? 0.85 : 1), affordable);
   const have = soldiersOf(st, k.id) + k.recruits + k.mustering.reduce((a, m) => a + m.n, 0);
   if (have < target && k.manpower > 50) recruit(st, k, Math.min(k.manpower, target - have, Math.max(0, (k.gold - 200) / 0.5), 3000));
   // equipment
@@ -237,8 +264,9 @@ function operations(st: GameState, world: World, k: Kingdom): void {
   const war = anyWar(st, k.id);
   const all = field.filter((f) => !f.routing && f.men >= 50);
   if (!war) for (const f of all) delete f.raid;
-  // raiding starts once a war has run for a month and the front has formed
-  const raiding = war && st.wars.some((w) => (w.attackers.includes(k.id) || w.defenders.includes(k.id)) && st.minute - w.start > 1440 * 30);
+  // raiding starts once the front has formed: after a month for raiding peoples, later for settled realms
+  const rd = raidiness(k);
+  const raiding = war && st.wars.some((w) => (w.attackers.includes(k.id) || w.defenders.includes(k.id)) && st.minute - w.start > 1440 * (30 + 60 * (1 - rd)));
   const army = raiding ? raids(st, world, k, all) : all;
   const myMen = army.reduce((a, f) => a + f.men * proficiency(f), 0);
   const cx = army.reduce((a, f) => a + f.x * f.men, 0) / Math.max(1, army.reduce((a, f) => a + f.men, 0));
@@ -289,18 +317,20 @@ function operations(st: GameState, world: World, k: Kingdom): void {
 
 /**
  * Raiding parties: a share of the army (light and mounted troops first) is detached to strike
- * enemy towns behind the front. Most follow the roads; some go cross-country through forest
- * to avoid the defender's works. Returns the formations left for the main army.
+ * enemy towns behind the front. How many depends on the realm's raiding tradition and wealth
+ * (raidiness): poor raiding peoples send several, rich crowns seldom one. Raiders mostly go
+ * cross-country; the main army keeps to the roads. Returns the formations left for the main army.
  */
 function raids(st: GameState, world: World, k: Kingdom, army: Formation[]): Formation[] {
   const rng = new Rng((st.rng ^ (k.capital * 2654435761)) >>> 0);
   const total = army.reduce((a, f) => a + f.men, 0);
-  const max = k.personality === "aggressive" || k.personality === "expansionist" ? 3 : k.personality === "cautious" ? 1 : 2;
+  const rd = raidiness(k);
+  const max = Math.round(rd * (k.personality === "aggressive" || k.personality === "expansionist" ? 3.4 : k.personality === "cautious" ? 1.6 : 2.6));
   const raiders = army.filter((f) => f.raid);
   for (const f of raiders) {
     const t = st.settlements[f.raid!.target];
     const there = t && Math.hypot(t.x - f.x, t.y - f.y) < 3;
-    const walled = t && t.wallHp > t.wallMax * 0.35 && t.garrison > 0 && f.men < t.garrison * 3;
+    const walled = t && !breached(t) && t.garrison > 0 && f.men < t.garrison * 3;
     const over = !t || st.minute > f.raid!.until || f.men < 80 || f.supply < 2 || !atWar(st, k.id, t.controller) || (there && walled);
     if (over) {
       const next = f.men >= 80 && f.supply >= 2 && st.minute <= f.raid!.until ? raidTarget(st, world, k, f, rng, t?.id) : null;
@@ -313,10 +343,10 @@ function raids(st: GameState, world: World, k: Kingdom, army: Formation[]): Form
   const pool = army.filter((f) => !f.raid && f.guns === 0 && f.wagons === 0 && f.men >= 150 && f.men <= 1500)
     .sort((a, b) => (isCavalry(b.role) ? 1 : 0) - (isCavalry(a.role) ? 1 : 0) || a.men - b.men);
   for (const f of pool) {
-    if (n >= max || army.length - n < 2 || raidMen + f.men > total * 0.35 || !rng.chance(0.6)) break;
+    if (n >= max || army.length - n < 2 || raidMen + f.men > total * (0.08 + 0.27 * rd) || !rng.chance(0.15 + 0.45 * rd)) break;
     const t = raidTarget(st, world, k, f, rng);
     if (!t) continue;
-    sendRaid(st, world, f, t, rng.chance(0.65) ? "road" : "wild", st.minute + 1440 * 45);
+    sendRaid(st, world, f, t, rng.chance(0.3) ? "road" : "wild", st.minute + 1440 * 45);
     n++; raidMen += f.men;
     if (st.kingdoms[t.controller]?.player) st.chronicle.push({ t: st.minute, text: `${k.name} sent raiders towards ${t.name}.`, kingdom: k.id });
   }
@@ -329,7 +359,7 @@ function raidTarget(st: GameState, world: World, k: Kingdom, f: Formation, rng: 
     if (s.id === not || s.controller === "rebels" || !atWar(st, k.id, s.controller)) continue;
     const d = Math.hypot(s.x - f.x, s.y - f.y);
     if (d > 320 || !world.sameLand(f.x, f.y, s.x, s.y)) continue;
-    const open = s.wallHp <= 0 || s.garrison <= 0 ? 3 : s.wallHp < s.wallMax * 0.35 ? 1 : s.fort <= 1 && f.men > s.garrison * 3 ? 0.5 : -3;
+    const open = s.wallHp <= 0 || s.garrison <= 0 ? 3 : breached(s) ? 1 : s.fort <= 1 && f.men > s.garrison * 3 ? 0.5 : -3;
     const sc = -d / 60 + open - s.garrison / 500 + (s.owner === k.id ? 2 : 0) + rng.next() * 1.5;
     if (sc > bs) { bs = sc; best = s; }
   }
@@ -364,7 +394,7 @@ function marchArmy(st: GameState, world: World, army: Formation[], x: number, y:
     f.order = { type, x: tx, y: ty, target, facing: dir };
     f.path = null;
     if (type === "garrison" && Math.hypot(f.x - x, f.y - y) < 1) { f.base = target ?? null; f.order = { type: "hold" }; }
-    else pathTo({ world }, f, tx, ty);
+    else if (!(Math.hypot(tx - f.x, ty - f.y) > 15 && pathTo({ world }, f, tx, ty, "road"))) pathTo({ world }, f, tx, ty);
     f.drilling = false;
     if (f.shape !== "column" && Math.hypot(tx - f.x, ty - f.y) > 15 && !isCavalry(f.role)) f.shape = "column";
   });
